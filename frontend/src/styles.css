@@ -411,6 +411,9 @@ tr:hover .info-icon, .info-icon:focus-visible { opacity: 1; }
 .kind-income .row-label { color: var(--accent); }
 
 .month-col { min-width: 9.5rem; }
+/* Pionowa linia między kolumnami miesięcy */
+.budget-table :is(th, td):not(.label-col):not(.add-col) { border-right: 1px solid var(--border); }
+.budget-table .sep-row td { border-right: none; }
 .month-head { display: flex; align-items: center; justify-content: space-between; gap: 0.25rem; }
 .month-name { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; font-size: 0.9rem; }
 .month-tools { display: inline-flex; opacity: 0.45; }

@@ -8,3 +8,4 @@ __pycache__/
 screenshots/
 *.sublime-project
 *.sublime-workspace
+CLAUDE.local.md
