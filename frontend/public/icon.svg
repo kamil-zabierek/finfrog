@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2f8f5b"/>
+      <stop offset="1" stop-color="#1c5c3b"/>
+    </linearGradient>
+    <linearGradient id="skin" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9be15d"/>
+      <stop offset="1" stop-color="#5cb847"/>
+    </linearGradient>
+  </defs>
+
+  <!-- tło -->
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+
+  <!-- głowa żaby -->
+  <g stroke="#173d2a" stroke-width="12" stroke-linejoin="round">
+    <circle cx="160" cy="160" r="74" fill="url(#skin)"/>
+    <circle cx="352" cy="160" r="74" fill="url(#skin)"/>
+    <ellipse cx="256" cy="282" rx="206" ry="142" fill="url(#skin)"/>
+  </g>
+  <!-- zamaskuj kontury oczu wewnątrz głowy -->
+  <ellipse cx="256" cy="282" rx="200" ry="136" fill="url(#skin)"/>
+  <circle cx="160" cy="160" r="68" fill="#9be15d"/>
+  <circle cx="352" cy="160" r="68" fill="#9be15d"/>
+
+  <!-- oczy -->
+  <circle cx="160" cy="158" r="48" fill="#fff"/>
+  <circle cx="352" cy="158" r="48" fill="#fff"/>
+  <ellipse cx="166" cy="174" rx="26" ry="22" fill="#173d2a"/>
+  <ellipse cx="346" cy="174" rx="26" ry="22" fill="#173d2a"/>
+  <circle cx="174" cy="166" r="8" fill="#fff"/>
+  <circle cx="354" cy="166" r="8" fill="#fff"/>
+
+  <!-- policzki -->
+  <ellipse cx="108" cy="282" rx="28" ry="18" fill="#ff7b9c" opacity=".6"/>
+  <ellipse cx="404" cy="282" rx="28" ry="18" fill="#ff7b9c" opacity=".6"/>
+
+  <!-- uśmiech -->
+  <path d="M168 262 Q256 322 344 262" fill="none" stroke="#173d2a" stroke-width="12" stroke-linecap="round"/>
+
+  <!-- kalkulator -->
+  <g transform="rotate(-6 256 400)">
+    <rect x="176" y="316" width="160" height="176" rx="22" fill="#f6b73c" stroke="#173d2a" stroke-width="12"/>
+    <rect x="198" y="338" width="116" height="40" rx="8" fill="#203a2e"/>
+    <rect x="266" y="350" width="36" height="16" rx="3" fill="#9be15d"/>
+    <g fill="#fff6e0" stroke="#173d2a" stroke-width="5">
+      <rect x="198" y="394" width="30" height="26" rx="6"/>
+      <rect x="241" y="394" width="30" height="26" rx="6"/>
+      <rect x="284" y="394" width="30" height="26" rx="6"/>
+      <rect x="198" y="432" width="30" height="26" rx="6"/>
+      <rect x="241" y="432" width="30" height="26" rx="6"/>
+      <rect x="284" y="432" width="30" height="26" rx="6" fill="#e8573f"/>
+    </g>
+  </g>
+
+  <!-- łapki trzymające kalkulator -->
+  <g fill="#7fd053" stroke="#173d2a" stroke-width="10">
+    <ellipse cx="176" cy="430" rx="34" ry="26"/>
+    <ellipse cx="338" cy="420" rx="34" ry="26"/>
+  </g>
+  <g fill="#173d2a">
+    <circle cx="196" cy="414" r="5"/><circle cx="204" cy="432" r="5"/><circle cx="196" cy="450" r="5"/>
+    <circle cx="318" cy="404" r="5"/><circle cx="310" cy="422" r="5"/><circle cx="318" cy="440" r="5"/>
+  </g>
+</svg>
