@@ -1,0 +1,36 @@
+name: Deploy na mikrusa
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Jeden deploy naraz; kolejny czeka, nie przerywa trwającego.
+concurrency:
+  group: deploy-mikrus
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Deploy przez SSH
+        env:
+          SSH_KEY: ${{ secrets.MIKRUS_SSH_KEY }}
+          SSH_HOST: ${{ secrets.MIKRUS_HOST }}
+          SSH_PORT: ${{ secrets.MIKRUS_PORT }}
+          SSH_USER: ${{ secrets.MIKRUS_USER }}
+          KNOWN_HOSTS: ${{ secrets.MIKRUS_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # Klucz ma na serwerze wymuszoną komendę deploy/deploy.sh; wysyłamy tylko SHA do sprawdzenia.
+          ssh -i ~/.ssh/deploy_key -p "$SSH_PORT" \
+              -o BatchMode=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 \
+              "$SSH_USER@$SSH_HOST" "$GITHUB_SHA"
