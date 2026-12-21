@@ -32,7 +32,7 @@ Każdy push na `main` uruchamia workflow [.github/workflows/deploy.yml](.github/
 łączy się przez SSH z serwerem, a tam [deploy/deploy.sh](deploy/deploy.sh) robi `git pull --ff-only`
 w `/opt/finfrog` i `docker compose up -d --build`, po czym sprawdza `/api/health`.
 Deploy można też odpalić ręcznie: zakładka **Actions → Deploy na mikrusa → Run workflow**
-albo na serwerze `/opt/finfrog/deploy/deploy.sh`.
+albo na serwerze `/opt/finfrog/deploy/deploy.sh` (log: GitHub → Actions).
 
 Baza (wolumen `finfrog_finfrog-data`) i `.env` zostają nietknięte; skrypt przerywa, gdy któregoś
 brakuje albo gdy w `/opt/finfrog` są lokalne zmiany (nic nie nadpisuje – trzeba je scommitować lub cofnąć).
