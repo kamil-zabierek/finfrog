@@ -703,3 +703,10 @@ tr:hover .info-icon, .info-icon:focus-visible { opacity: 1; }
   padding: 1rem;
   border-top: 1px solid var(--border);
 }
+
+/* ---------- użytkownicy ---------- */
+.btn.ghost.active-nav { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.role-badge { display: inline-block; font-size: 0.78rem; border-radius: 999px; padding: 0.1rem 0.6rem; background: var(--bg); color: var(--muted); border: 1px solid var(--border); }
+.role-badge.role-owner { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85em; background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 0.05rem 0.3rem; }
+.role-badge { white-space: nowrap; }

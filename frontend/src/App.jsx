@@ -5,6 +5,7 @@ import AssetView from './components/AssetView.jsx'
 import AssetEditor from './components/AssetEditor.jsx'
 import PasswordDialog from './components/PasswordDialog.jsx'
 import SharedView from './components/SharedView.jsx'
+import UsersPage from './components/UsersPage.jsx'
 import TabNav, { buildEntries, flattenEntries, moveInMenu } from './components/TabNav.jsx'
 
 const TAB_KEY = 'finfrog_tab'
@@ -83,6 +84,7 @@ function Main({ user, onLogout }) {
   const [editing, setEditing] = useState(null) // null | { asset?: Asset }
   const [passwordOpen, setPasswordOpen] = useState(false)
   const [error, setError] = useState('')
+  const [page, setPage] = useState('assets') // 'assets' | 'users'
 
   const load = useCallback(async () => {
     try {
@@ -151,6 +153,13 @@ function Main({ user, onLogout }) {
         <div className="brand">FinFrog</div>
         <div className="spacer" />
         <span className="muted user">{user.username}</span>
+        <button
+          className={'btn ghost' + (page === 'users' ? ' active-nav' : '')}
+          onClick={() => setPage(page === 'users' ? 'assets' : 'users')}
+          aria-pressed={page === 'users'}
+        >
+          Użytkownicy
+        </button>
         <button className="btn ghost" onClick={() => setPasswordOpen(true)}>
           Zmień hasło
         </button>
@@ -161,15 +170,20 @@ function Main({ user, onLogout }) {
 
       <TabNav
         assets={assets}
-        activeId={active?.id}
-        onSelect={setActiveId}
+        activeId={page === 'assets' ? active?.id : null}
+        onSelect={(id) => {
+          setActiveId(id)
+          setPage('assets')
+        }}
         onReorder={saveOrder}
         onAdd={() => setEditing({})}
       />
 
       <main className="content">
         {error && <div className="alert">{error}</div>}
-        {active ? (
+        {page === 'users' ? (
+          <UsersPage currentUser={user} />
+        ) : active ? (
           <AssetView
             key={`${active.id}:${JSON.stringify(active.fields)}`}
             asset={active}

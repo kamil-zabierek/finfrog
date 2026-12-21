@@ -203,6 +203,8 @@ def login(data: schemas.LoginIn, db: Session = Depends(get_db)):
     ok = verify_password(data.password, user.password_hash if user else DUMMY_HASH)
     if user is None or not ok:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Nieprawidłowy login lub hasło")
+    user.last_login_at = datetime.now(timezone.utc)
+    db.commit()
     return schemas.TokenOut(access_token=create_token(user))
 
 
@@ -509,3 +511,23 @@ def shared_sections(user: User = Depends(get_current_user), db: Session = Depend
         if sections:
             groups[key].pages.append(schemas.SharedPage(name=a.name, sections=sections))
     return [groups[k] for k in order if groups[k].pages]
+
+
+# ---------- użytkownicy (tylko właściciel) ----------
+
+@app.get("/api/users", response_model=list[schemas.UserListItem])
+def list_users(user: User = Depends(get_owner_user), db: Session = Depends(get_db)):
+    """Właściciel widzi siebie i swoich gości."""
+    users = db.scalars(
+        select(User).where((User.id == user.id) | (User.owner_id == user.id)).order_by(User.id)
+    ).all()
+    return [
+        schemas.UserListItem(
+            id=u.id,
+            username=u.username,
+            role=u.role,
+            created_at=_utc(u.created_at),
+            last_login_at=_utc(u.last_login_at),
+        )
+        for u in users
+    ]

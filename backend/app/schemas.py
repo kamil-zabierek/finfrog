@@ -143,6 +143,14 @@ class UserOut(BaseModel):
     role: str = "owner"
 
 
+class UserListItem(BaseModel):
+    id: int
+    username: str
+    role: str
+    created_at: datetime | None = None
+    last_login_at: datetime | None = None
+
+
 class SharedSection(BaseModel):
     title: str
     text: str

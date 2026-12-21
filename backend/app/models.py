@@ -24,6 +24,7 @@ class User(Base):
     # "owner" – pełny dostęp do własnych danych; "guest" – tylko podgląd udostępnionych sekcji właściciela
     role: Mapped[str] = mapped_column(String(20), default="owner", server_default="owner")
     owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     assets: Mapped[list["Asset"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"

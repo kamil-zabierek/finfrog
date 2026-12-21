@@ -36,6 +36,8 @@ def migrate() -> None:
         ucols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(users)")}
         if ucols and "role" not in ucols:
             conn.exec_driver_sql("ALTER TABLE users ADD COLUMN role VARCHAR(20) NOT NULL DEFAULT 'owner'")
+        if ucols and "last_login_at" not in ucols:
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN last_login_at DATETIME")
         if ucols and "owner_id" not in ucols:
             conn.exec_driver_sql("ALTER TABLE users ADD COLUMN owner_id INTEGER REFERENCES users(id) ON DELETE CASCADE")
         cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(assets)")}

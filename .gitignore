@@ -6,3 +6,5 @@ __pycache__/
 *.pyc
 *.db
 screenshots/
+*.sublime-project
+*.sublime-workspace
