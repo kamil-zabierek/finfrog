@@ -23,6 +23,8 @@ class User(Base):
     role: Mapped[str] = mapped_column(String(20), default="owner", server_default="owner")
     owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Administrator zarządza wszystkimi kontami (tylko konto właściciela)
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
 
     assets: Mapped[list["Asset"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"

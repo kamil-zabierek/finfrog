@@ -713,3 +713,5 @@ tr:hover .info-icon, .info-icon:focus-visible { opacity: 1; }
 .role-badge.role-owner { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
 code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85em; background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 0.05rem 0.3rem; }
 .role-badge { white-space: nowrap; }
+.role-badge.role-admin { color: var(--danger); background: var(--danger-soft); border-color: transparent; }
+.role-cell { gap: 0.35rem; flex-wrap: nowrap; }

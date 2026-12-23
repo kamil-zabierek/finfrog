@@ -145,14 +145,34 @@ class UserOut(BaseModel):
     id: int
     username: str
     role: str = "owner"
+    is_admin: bool = False
 
 
 class UserListItem(BaseModel):
     id: int
     username: str
     role: str
+    is_admin: bool = False
+    owner_id: int | None = None
+    owner_username: str | None = None  # konto, którego udostępnione sekcje widzi gość
     created_at: datetime | None = None
     last_login_at: datetime | None = None
+
+
+class UserCreateIn(BaseModel):
+    username: str
+    password: str
+    role: Literal["owner", "guest"] = "owner"
+    owner_id: int | None = None  # wymagane dla gościa
+    is_admin: bool = False
+
+
+class UserUpdateIn(BaseModel):
+    is_admin: bool
+
+
+class PasswordResetIn(BaseModel):
+    password: str
 
 
 class SharedSection(BaseModel):

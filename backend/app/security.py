@@ -86,3 +86,10 @@ def get_owner_user(user: User = Depends(get_current_user)) -> User:
     if user.role != "owner":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Konto gościa ma dostęp tylko do zakładki „Udostępnione”")
     return user
+
+
+def get_admin_user(user: User = Depends(get_owner_user)) -> User:
+    """Zarządzanie kontami – tylko administrator."""
+    if not user.is_admin:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Tylko administrator może zarządzać użytkownikami")
+    return user

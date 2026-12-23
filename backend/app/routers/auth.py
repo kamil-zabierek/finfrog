@@ -30,7 +30,7 @@ def login(data: schemas.LoginIn, db: DB):
 
 @router.get("/auth/me", response_model=schemas.UserOut)
 def me(user: CurrentUser):
-    return schemas.UserOut(id=user.id, username=user.username, role=user.role)
+    return schemas.UserOut(id=user.id, username=user.username, role=user.role, is_admin=user.is_admin)
 
 
 @router.post("/auth/password", response_model=schemas.TokenOut)

@@ -11,11 +11,12 @@ from sqlalchemy.orm import Session
 
 from .db import get_db
 from .models import Asset, User
-from .security import get_current_user, get_owner_user
+from .security import get_admin_user, get_current_user, get_owner_user
 
 DB = Annotated[Session, Depends(get_db)]
 CurrentUser = Annotated[User, Depends(get_current_user)]
 Owner = Annotated[User, Depends(get_owner_user)]
+Admin = Annotated[User, Depends(get_admin_user)]
 
 
 def get_owned_asset(asset_id: int, user: Owner, db: DB) -> Asset:

@@ -1,7 +1,7 @@
 """Zarządzanie użytkownikami z linii poleceń.
 
     python -m app.cli set-password admin
-    python -m app.cli create-user jan
+    python -m app.cli create-user jan [--admin]
     python -m app.cli unlock-record 12   # cofa zatwierdzenie rekordu (awaryjnie)
     python -m app.cli unlock-month 5     # cofa zatwierdzenie miesiąca budżetu
     python -m app.cli create-guest jan@example.com --owner admin   # gość: tylko „Udostępnione”
@@ -70,11 +70,11 @@ def cmd_set_password(db: Session, args) -> None:
 
 def cmd_create_user(db: Session, args) -> None:
     _ensure_free(db, args.username)
-    user = User(username=args.username, password_hash=hash_password(_ask_password()))
+    user = User(username=args.username, password_hash=hash_password(_ask_password()), is_admin=args.admin)
     db.add(user)
     seed_assets(db, user)
     db.commit()
-    print(f"Utworzono użytkownika '{args.username}'.")
+    print(f"Utworzono {'administratora' if args.admin else 'użytkownika'} '{args.username}'.")
 
 
 def cmd_create_guest(db: Session, args) -> None:
@@ -90,7 +90,8 @@ def cmd_create_guest(db: Session, args) -> None:
 def cmd_list_users(db: Session, _args) -> None:
     for u in db.scalars(select(User).order_by(User.id)):
         owner = f" (gość konta {db.get(User, u.owner_id).username})" if u.role == "guest" and u.owner_id else ""
-        print(f"  {u.id:>3}  {u.username:<40} {u.role}{owner}")
+        admin = " admin" if u.is_admin else ""
+        print(f"  {u.id:>3}  {u.username:<40} {u.role}{admin}{owner}")
 
 
 def cmd_list_confirmed(db: Session, _args) -> None:
@@ -134,7 +135,9 @@ def _parser() -> argparse.ArgumentParser:
         return p
 
     command("set-password", cmd_set_password, "Ustaw nowe hasło użytkownika").add_argument("username")
-    command("create-user", cmd_create_user, "Dodaj użytkownika").add_argument("username")
+    u = command("create-user", cmd_create_user, "Dodaj użytkownika")
+    u.add_argument("username")
+    u.add_argument("--admin", action="store_true", help="z uprawnieniami administratora")
     command("unlock-record", cmd_unlock_record, "Cofnij zatwierdzenie rekordu").add_argument("record_id", type=int)
     command("list-confirmed", cmd_list_confirmed, "Pokaż zatwierdzone rekordy i miesiące budżetu")
     g = command("create-guest", cmd_create_guest, "Dodaj gościa – widzi tylko udostępnione sekcje właściciela")

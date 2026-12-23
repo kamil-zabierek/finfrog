@@ -43,6 +43,7 @@ ADDED_COLUMNS = [
     ("records", "kind", "VARCHAR(20) NOT NULL DEFAULT 'entry'"),
     ("budget_rows", "hidden", "BOOLEAN NOT NULL DEFAULT 0"),
     ("budget_months", "confirmed_at", "DATETIME"),
+    ("users", "is_admin", "BOOLEAN NOT NULL DEFAULT 0"),
 ]
 
 
@@ -56,8 +57,18 @@ def _notes_to_info_sections(conn) -> None:
         )
 
 
+def _first_owner_admin(conn) -> None:
+    """Pierwszy właściciel (konto z bootstrapu) zostaje administratorem."""
+    conn.exec_driver_sql(
+        "UPDATE users SET is_admin = 1 WHERE id = (SELECT MIN(id) FROM users WHERE role = 'owner')"
+    )
+
+
 # Przenoszenie danych zaraz po dodaniu danej kolumny
-AFTER_ADD = {("assets", "info_sections"): _notes_to_info_sections}
+AFTER_ADD = {
+    ("assets", "info_sections"): _notes_to_info_sections,
+    ("users", "is_admin"): _first_owner_admin,
+}
 
 
 def migrate() -> None:

@@ -53,6 +53,7 @@ def test_defaults_and_notes_moved_to_sections(old_db):
     migrate()
     with engine.connect() as conn:
         assert conn.exec_driver_sql("SELECT role FROM users").scalar() == "owner"
+        assert conn.exec_driver_sql("SELECT is_admin FROM users").scalar() == 1  # pierwszy właściciel
         assert conn.exec_driver_sql("SELECT kind FROM records").scalar() == "entry"
         rows = conn.exec_driver_sql("SELECT id, notes, info_sections FROM assets ORDER BY id").fetchall()
     assert rows[0][1] is None

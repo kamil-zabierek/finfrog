@@ -44,7 +44,7 @@ def bootstrap(db: Session) -> None:
     problem = password_problem(password)
     if problem:
         raise RuntimeError(f"ADMIN_PASSWORD w .env jest nieprawidłowe: {problem}")
-    user = User(username=username, password_hash=hash_password(password))
+    user = User(username=username, password_hash=hash_password(password), is_admin=True)
     db.add(user)
     seed_assets(db, user)
     db.commit()

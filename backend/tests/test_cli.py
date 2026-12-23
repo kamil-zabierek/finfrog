@@ -42,6 +42,13 @@ def test_create_user_with_default_assets(run):
     with SessionLocal() as db:
         assert db.query(Asset).filter_by(user_id=user.id).count() == 3
     assert run("create-user", "jan")[0] == "Użytkownik 'jan' już istnieje"
+    assert not user.is_admin
+
+
+def test_create_admin(run):
+    code, out = run("create-user", "ewa", "--admin")
+    assert code is None and "Utworzono administratora 'ewa'" in out
+    assert _user("ewa").is_admin
 
 
 def test_password_checks(run):
