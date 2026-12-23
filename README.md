@@ -43,9 +43,11 @@ Frontend: `make lint` (ESLint z regułami Reacta i hooków).
 
 ## Auto-deploy (mikrus)
 
-Każdy push na `main` uruchamia workflow [.github/workflows/deploy.yml](.github/workflows/deploy.yml):
-łączy się przez SSH z serwerem, a tam [deploy/deploy.sh](deploy/deploy.sh) robi `git pull --ff-only`
-w `/opt/finfrog` i `docker compose up -d --build`, po czym sprawdza `/api/health`.
+Każdy push na `main` uruchamia workflow [.github/workflows/deploy.yml](.github/workflows/deploy.yml).
+Najpierw testy backendu (`pytest`) oraz lint i build frontendu – gdy któryś krok się nie uda, deploy
+się nie wykona, a na serwerze zostaje poprzednia wersja. Potem workflow łączy się przez SSH
+z serwerem, a tam [deploy/deploy.sh](deploy/deploy.sh) robi `git pull --ff-only` w `/opt/finfrog`
+i `docker compose up -d --build`, po czym sprawdza `/api/health`.
 Deploy można też odpalić ręcznie: zakładka **Actions → Deploy na mikrusa → Run workflow**
 albo na serwerze `/opt/finfrog/deploy/deploy.sh` (log: GitHub → Actions).
 
