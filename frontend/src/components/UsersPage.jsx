@@ -1,10 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api.js'
-
-const fmt = (iso) =>
-  iso
-    ? new Date(iso).toLocaleString('pl-PL', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-    : null
+import { formatDateTime } from '../format.js'
 
 function ago(iso) {
   if (!iso) return ''
@@ -67,11 +63,11 @@ export default function UsersPage({ currentUser }) {
                     {ROLES[u.role] ?? u.role}
                   </span>
                 </td>
-                <td className="nowrap-cell">{fmt(u.created_at) ?? '—'}</td>
+                <td className="nowrap-cell">{formatDateTime(u.created_at) || '—'}</td>
                 <td className="nowrap-cell">
                   {u.last_login_at ? (
                     <>
-                      {fmt(u.last_login_at)} <span className="muted small">· {ago(u.last_login_at)}</span>
+                      {formatDateTime(u.last_login_at)} <span className="muted small">· {ago(u.last_login_at)}</span>
                     </>
                   ) : (
                     <span className="muted">jeszcze się nie logował(a)</span>

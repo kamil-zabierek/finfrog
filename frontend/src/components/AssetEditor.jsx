@@ -1,6 +1,9 @@
 import { useState } from 'react'
+import { useAsyncAction } from '../hooks/useAsyncAction.js'
 import Modal from './Modal.jsx'
 import { MASS_UNITS } from '../units.js'
+import { swap } from '../utils.js'
+import { VALUATIONS } from '../valuations.js'
 
 const TYPES = [
   { value: 'date', label: 'Data' },
@@ -45,20 +48,14 @@ export default function AssetEditor({ asset, categories = [], canMoveLeft, canMo
   const [fields, setFields] = useState(() => (asset ? asset.fields : DEFAULT_FIELDS).map((f) => ({ ...f })))
   const [valuation, setValuation] = useState(asset?.valuation ?? '')
   const [category, setCategory] = useState(asset?.category ?? '')
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
+  const { busy, error, run } = useAsyncAction()
 
   const update = (i, patch) => setFields((fs) => fs.map((f, j) => (j === i ? { ...f, ...patch } : f)))
   const remove = (i) => setFields((fs) => fs.filter((_, j) => j !== i))
-  const move = (i, d) =>
-    setFields((fs) => {
-      const out = [...fs]
-      ;[out[i], out[i + d]] = [out[i + d], out[i]]
-      return out
-    })
+  const move = (i, d) => setFields((fs) => swap(fs, i, i + d))
   const add = () => setFields((fs) => [...fs, { label: '', type: 'text', required: false, sum: false }])
 
-  async function save(e) {
+  function save(e) {
     e.preventDefault()
     // Klucze dawnych pól też są zajęte, żeby nowe pole nie „odziedziczyło” starych danych
     const used = new Set([...(asset?.fields ?? []), ...fields].map((f) => f.key).filter(Boolean))
@@ -74,23 +71,12 @@ export default function AssetEditor({ asset, categories = [], canMoveLeft, canMo
         ...(f.type === 'mass' ? { unit: f.unit || 'g', convert_to: f.convert_to || 'g' } : {}),
       }
     })
-    setBusy(true)
-    setError('')
-    try {
-      await onSave({ name: name.trim(), fields: payload, valuation: valuation || null, category: category.trim() })
-    } catch (err) {
-      setError(err.message)
-      setBusy(false)
-    }
+    run(() => onSave({ name: name.trim(), fields: payload, valuation: valuation || null, category: category.trim() }))
   }
 
-  async function handleDelete() {
+  function handleDelete() {
     if (!window.confirm(`Usunąć zakładkę „${asset.name}” razem ze wszystkimi rekordami? Tego nie da się cofnąć.`)) return
-    try {
-      await onDelete(asset)
-    } catch (err) {
-      setError(err.message)
-    }
+    run(() => onDelete(asset))
   }
 
   return (
@@ -208,12 +194,11 @@ export default function AssetEditor({ asset, categories = [], canMoveLeft, canMo
           Wycena rynkowa
           <select value={valuation} onChange={(e) => setValuation(e.target.value)}>
             <option value="">Brak</option>
-            <option value="gold">Złoto – kurs NBP × suma pola „Masa”</option>
-            <option value="manual">Wyceny ręczne – wartość portfela na dzień + wykres</option>
-            <option value="mortgage">Kredyt – dane kredytu i podsumowanie spłat</option>
-            <option value="budget">Budżet miesięczny – pozycje × miesiące (rachunki)</option>
-            <option value="income">Dochód – wykres wszystkich kolumn w czasie</option>
-            <option value="shared">Udostępnione – sekcje informacji oznaczone do udostępnienia</option>
+            {VALUATIONS.map((v) => (
+              <option key={v.value} value={v.value}>
+                {v.label}
+              </option>
+            ))}
           </select>
         </label>
         {valuation === 'gold' && !fields.some((f) => f.type === 'mass') && (
@@ -231,7 +216,7 @@ export default function AssetEditor({ asset, categories = [], canMoveLeft, canMo
               <button type="button" className="btn ghost" disabled={!canMoveRight} onClick={() => onMove(1)} title="Przesuń dalej (w obrębie kategorii, jeśli ją ma)">
                 Przesuń →
               </button>
-              <button type="button" className="btn danger" onClick={handleDelete}>
+              <button type="button" className="btn danger" onClick={handleDelete} disabled={busy}>
                 Usuń zakładkę
               </button>
             </>

@@ -1,27 +1,19 @@
 import { useState } from 'react'
 import { api, setToken } from '../api.js'
+import { useAsyncAction } from '../hooks/useAsyncAction.js'
 
 export default function Login({ onLogin }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
+  const { busy, error, run } = useAsyncAction()
 
-  async function submit(e) {
+  function submit(e) {
     e.preventDefault()
-    setBusy(true)
-    setError('')
-    try {
-      const { access_token } = await api('/auth/login', {
-        method: 'POST',
-        body: { username, password },
-      })
+    run(async () => {
+      const { access_token } = await api('/auth/login', { method: 'POST', body: { username, password } })
       setToken(access_token)
       onLogin(await api('/auth/me'))
-    } catch (err) {
-      setError(err.message)
-      setBusy(false)
-    }
+    })
   }
 
   return (

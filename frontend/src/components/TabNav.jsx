@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { swap } from '../utils.js'
 
 // Pozycje menu: zakładka bez kategorii albo grupa (kategoria) z listą zakładek.
 // Grupa pojawia się w miejscu swojej pierwszej zakładki.
@@ -34,14 +35,13 @@ export function moveInMenu(assets, asset, delta) {
     if (i < 0) return null
     const j = i + delta
     if (j < 0 || j >= group.items.length) return null
-    ;[group.items[i], group.items[j]] = [group.items[j], group.items[i]]
-  } else {
-    const i = entries.findIndex((e) => e.type === 'asset' && e.asset.id === asset.id)
-    const j = i + delta
-    if (j < 0 || j >= entries.length) return null
-    ;[entries[i], entries[j]] = [entries[j], entries[i]]
+    group.items = swap(group.items, i, j)
+    return flattenEntries(entries)
   }
-  return flattenEntries(entries)
+  const i = entries.findIndex((e) => e.type === 'asset' && e.asset.id === asset.id)
+  const j = i + delta
+  if (i < 0 || j < 0 || j >= entries.length) return null
+  return flattenEntries(swap(entries, i, j))
 }
 
 function GroupMenu({ group, rect, activeId, onSelect, onMove, onClose }) {
@@ -115,9 +115,7 @@ export default function TabNav({ assets, activeId, onSelect, onReorder, onAdd })
     const i = entries.findIndex((e) => entryKey(e) === key)
     const j = i + delta
     if (i < 0 || j < 0 || j >= entries.length) return
-    const list = [...entries]
-    ;[list[i], list[j]] = [list[j], list[i]]
-    onReorder(flattenEntries(list))
+    onReorder(flattenEntries(swap(entries, i, j)))
   }
 
   function drop() {

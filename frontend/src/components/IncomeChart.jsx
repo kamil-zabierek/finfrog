@@ -1,10 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { formatMonth } from '../format.js'
+import { ChartTip, DAY, MARGIN as M, TipRow, YAxis, crosshairHandlers, niceStep, pln, ticks, useWidth } from './chartKit.jsx'
 
 const HEIGHT = 300
-const M = { top: 16, right: 20, bottom: 30, left: 64 }
-const pln = new Intl.NumberFormat('pl-PL', { style: 'currency', currency: 'PLN', maximumFractionDigits: 2 })
-const plnAxis = new Intl.NumberFormat('pl-PL', { notation: 'compact', maximumFractionDigits: 1 })
 
 // Kolory serii – sloty 1–5 palety kategorycznej, w stałej kolejności (CSS: --series-1 … --series-5)
 const SERIES_VARS = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)', 'var(--series-5)']
@@ -12,25 +10,6 @@ const SERIES_VARS = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'v
 const monthTime = (ym) => {
   const [y, m] = String(ym).split('-').map(Number)
   return Date.UTC(y, (m || 1) - 1, 1)
-}
-
-function niceStep(range, target) {
-  const raw = range / target
-  const mag = 10 ** Math.floor(Math.log10(raw))
-  const n = raw / mag
-  return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * mag
-}
-
-function useWidth(ref) {
-  const [width, setWidth] = useState(0)
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const ro = new ResizeObserver(([e]) => setWidth(e.contentRect.width))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [ref])
-  return width
 }
 
 /**
@@ -42,8 +21,13 @@ export default function IncomeChart({ fields, records, reference }) {
   const width = useWidth(wrapRef)
   const [hoverT, setHoverT] = useState(null)
 
-  const timeField = fields.find((f) => f.type === 'month' || f.type === 'date')
-  const seriesFields = fields.filter((f) => ['number', 'total', 'difference'].includes(f.type)).slice(0, SERIES_VARS.length)
+  const { timeField, seriesFields } = useMemo(
+    () => ({
+      timeField: fields.find((f) => f.type === 'month' || f.type === 'date'),
+      seriesFields: fields.filter((f) => ['number', 'total', 'difference'].includes(f.type)).slice(0, SERIES_VARS.length),
+    }),
+    [fields],
+  )
 
   const points = useMemo(() => {
     if (!timeField || !records) return []
@@ -61,15 +45,15 @@ export default function IncomeChart({ fields, records, reference }) {
       })
       .filter(Boolean)
       .sort((a, b) => a.t - b.t)
-  }, [records, timeField?.key, seriesFields.map((f) => f.key).join()])
+  }, [records, timeField, seriesFields])
 
   if (!timeField || seriesFields.length === 0) return null
 
   let t0 = points[0]?.t
   let t1 = points.at(-1)?.t
   if (t0 === t1 && t0 !== undefined) {
-    t0 -= 31 * 86400000
-    t1 += 31 * 86400000
+    t0 -= 31 * DAY
+    t1 += 31 * DAY
   }
   const allValues = points.flatMap((p) => Object.values(p.vals))
   if (reference?.value) allValues.push(reference.value)
@@ -80,8 +64,7 @@ export default function IncomeChart({ fields, records, reference }) {
   const plotH = HEIGHT - M.top - M.bottom
   const x = (t) => M.left + ((t - t0) / (t1 - t0 || 1)) * plotW
   const y = (v) => M.top + plotH - (v / yMax) * plotH
-  const yTicks = []
-  for (let v = 0; v <= yMax + 1e-9; v += yStep) yTicks.push(v)
+  const yTicks = ticks(0, yMax, yStep)
 
   // Ticki X: początki lat (albo miesięcy przy krótkim zakresie)
   const xTicks = []
@@ -103,23 +86,8 @@ export default function IncomeChart({ fields, records, reference }) {
   const every = Math.ceil(xTicks.length / maxLabels) || 1
   const shownTicks = xTicks.filter((_, i) => i % every === 0)
 
-  function onMove(e) {
-    const rect = e.currentTarget.getBoundingClientRect()
-    const px = e.clientX - rect.left
-    let best = null
-    for (const p of points) if (!best || Math.abs(x(p.t) - px) < Math.abs(x(best.t) - px)) best = p
-    setHoverT(best?.t ?? null)
-  }
-  function onKey(e) {
-    if (!points.length) return
-    const i = points.findIndex((p) => p.t === hoverT)
-    if (e.key === 'ArrowRight') setHoverT(points[Math.min(points.length - 1, i + 1)].t)
-    else if (e.key === 'ArrowLeft') setHoverT(points[Math.max(0, i <= 0 ? 0 : i - 1)].t)
-    else return
-    e.preventDefault()
-  }
+  const crosshair = crosshairHandlers({ times: points.map((p) => p.t), x, hoverT, setHoverT })
   const hover = points.find((p) => p.t === hoverT)
-  const tipLeft = hover && x(hover.t) > M.left + plotW / 2
 
   return (
     <div className="card chart-card">
@@ -152,19 +120,9 @@ export default function IncomeChart({ fields, records, reference }) {
               role="img"
               aria-label={`Wykres: ${seriesFields.map((f) => f.label).join(', ')} w czasie. Dokładne wartości są w tabeli poniżej.`}
               tabIndex={0}
-              onMouseMove={onMove}
-              onMouseLeave={() => setHoverT(null)}
-              onKeyDown={onKey}
-              onBlur={() => setHoverT(null)}
+              {...crosshair}
             >
-              {yTicks.map((v) => (
-                <g key={v}>
-                  <line className="grid" x1={M.left} x2={M.left + plotW} y1={y(v)} y2={y(v)} />
-                  <text className="axis" x={M.left - 8} y={y(v)} dy="0.32em" textAnchor="end">
-                    {plnAxis.format(v)} zł
-                  </text>
-                </g>
-              ))}
+              <YAxis values={yTicks} y={y} plotW={plotW} />
               {shownTicks.map((tk) => (
                 <text key={tk.t} className="axis" x={x(tk.t)} y={HEIGHT - 8} textAnchor="middle">
                   {tk.label}
@@ -199,16 +157,16 @@ export default function IncomeChart({ fields, records, reference }) {
           )
         )}
         {hover && (
-          <div className="chart-tip" style={tipLeft ? { right: width - x(hover.t) + 12 } : { left: x(hover.t) + 12 }} role="status">
-            <div className="tip-date">{hover.label}</div>
+          <ChartTip left={x(hover.t)} width={width} plotW={plotW} title={hover.label}>
             {seriesFields.map((f, i) => (
-              <div className="tip-row" key={f.key}>
-                <i className="key" style={{ background: SERIES_VARS[i] }} />
-                <strong>{hover.vals[f.key] !== undefined ? pln.format(hover.vals[f.key]) : '—'}</strong>
-                <span>{f.label}</span>
-              </div>
+              <TipRow
+                key={f.key}
+                keyColor={SERIES_VARS[i]}
+                value={hover.vals[f.key] !== undefined ? pln.format(hover.vals[f.key]) : '—'}
+                label={f.label}
+              />
             ))}
-          </div>
+          </ChartTip>
         )}
       </div>
     </div>

@@ -1,16 +1,7 @@
 import { useRef, useState } from 'react'
+import { formatDateTime } from '../format.js'
 
-const fmt = (iso) =>
-  iso
-    ? new Date(iso).toLocaleString('pl-PL', {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-      })
-    : '—'
+const fmt = (iso) => formatDateTime(iso, { seconds: true }) || '—'
 
 // Ikonka ⓘ z dymkiem metadanych rekordu. Dymek ma position: fixed,
 // żeby nie przycinał go przewijany kontener tabeli.

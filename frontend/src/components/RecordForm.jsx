@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { formatNumber, today } from '../format.js'
+import { useAsyncAction } from '../hooks/useAsyncAction.js'
 import { MASS_UNITS, convertMass, readMass, unitShort } from '../units.js'
 
 function emptyValue(f) {
@@ -64,23 +65,14 @@ export default function RecordForm({ fields, initial, onSubmit, onCancel, submit
   const [values, setValues] = useState(() =>
     initial ? Object.fromEntries(inputFields(fields).map((f) => [f.key, initialValue(f, initial[f.key])])) : emptyValues(fields),
   )
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
+  const { busy, error, run } = useAsyncAction()
 
   const set = (key, value) => setValues((v) => ({ ...v, [key]: value }))
 
   async function submit(e) {
     e.preventDefault()
-    setBusy(true)
-    setError('')
-    try {
-      await onSubmit(toPayload(fields, values))
-      if (!initial) setValues(emptyValues(fields))
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setBusy(false)
-    }
+    const ok = await run(() => onSubmit(toPayload(fields, values)))
+    if (ok && !initial) setValues(emptyValues(fields))
   }
 
   return (

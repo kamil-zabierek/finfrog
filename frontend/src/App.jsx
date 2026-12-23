@@ -48,15 +48,16 @@ function Footer() {
   return <footer className="site-footer">© {new Date().getFullYear()} Frog Labs &amp; Klaudiusz</footer>
 }
 
-// Konto gościa: tylko podgląd udostępnionych sekcji, bez menu i edycji
-function GuestMain({ user, onLogout }) {
+// Pasek górny: nazwa aplikacji, login, opcjonalne przyciski (children), zmiana hasła i wylogowanie
+function Topbar({ user, onLogout, children }) {
   const [passwordOpen, setPasswordOpen] = useState(false)
   return (
-    <div className="app">
+    <>
       <header className="topbar">
         <div className="brand">FinFrog</div>
         <div className="spacer" />
         <span className="muted user">{user.username}</span>
+        {children}
         <button className="btn ghost" onClick={() => setPasswordOpen(true)}>
           Zmień hasło
         </button>
@@ -64,6 +65,16 @@ function GuestMain({ user, onLogout }) {
           Wyloguj
         </button>
       </header>
+      {passwordOpen && <PasswordDialog onClose={() => setPasswordOpen(false)} />}
+    </>
+  )
+}
+
+// Konto gościa: tylko podgląd udostępnionych sekcji, bez menu i edycji
+function GuestMain({ user, onLogout }) {
+  return (
+    <div className="app">
+      <Topbar user={user} onLogout={onLogout} />
       <main className="content">
         <section>
           <div className="asset-head">
@@ -72,7 +83,6 @@ function GuestMain({ user, onLogout }) {
           <SharedView />
         </section>
       </main>
-      {passwordOpen && <PasswordDialog onClose={() => setPasswordOpen(false)} />}
     </div>
   )
 }
@@ -82,7 +92,6 @@ function Main({ user, onLogout }) {
   const [loaded, setLoaded] = useState(false)
   const [activeId, setActiveId] = useState(() => Number(localStorage.getItem(TAB_KEY)) || null)
   const [editing, setEditing] = useState(null) // null | { asset?: Asset }
-  const [passwordOpen, setPasswordOpen] = useState(false)
   const [error, setError] = useState('')
   const [page, setPage] = useState('assets') // 'assets' | 'users'
 
@@ -102,10 +111,12 @@ function Main({ user, onLogout }) {
   }, [load])
 
   const active = assets.find((a) => a.id === activeId) ?? assets[0]
+  const shownId = active?.id
 
+  // Zapamiętaj otwartą zakładkę na następną wizytę
   useEffect(() => {
-    if (active) localStorage.setItem(TAB_KEY, String(active.id))
-  }, [active?.id])
+    if (shownId) localStorage.setItem(TAB_KEY, String(shownId))
+  }, [shownId])
 
   async function saveAsset(data) {
     let next
@@ -149,10 +160,7 @@ function Main({ user, onLogout }) {
 
   return (
     <div className="app">
-      <header className="topbar">
-        <div className="brand">FinFrog</div>
-        <div className="spacer" />
-        <span className="muted user">{user.username}</span>
+      <Topbar user={user} onLogout={onLogout}>
         <button
           className={'btn ghost' + (page === 'users' ? ' active-nav' : '')}
           onClick={() => setPage(page === 'users' ? 'assets' : 'users')}
@@ -160,13 +168,7 @@ function Main({ user, onLogout }) {
         >
           Użytkownicy
         </button>
-        <button className="btn ghost" onClick={() => setPasswordOpen(true)}>
-          Zmień hasło
-        </button>
-        <button className="btn ghost" onClick={onLogout}>
-          Wyloguj
-        </button>
-      </header>
+      </Topbar>
 
       <TabNav
         assets={assets}
@@ -189,7 +191,6 @@ function Main({ user, onLogout }) {
             asset={active}
             onConfigure={() => setEditing({ asset: active })}
             onUpdate={(updated) => setAssets((list) => list.map((a) => (a.id === updated.id ? updated : a)))}
-            onNavigate={setActiveId}
           />
         ) : (
           loaded && (
@@ -215,7 +216,6 @@ function Main({ user, onLogout }) {
           onClose={() => setEditing(null)}
         />
       )}
-      {passwordOpen && <PasswordDialog onClose={() => setPasswordOpen(false)} />}
     </div>
   )
 }

@@ -1,5 +1,7 @@
 import { useState } from 'react'
-import { api } from '../api.js'
+import { updateAsset } from '../api.js'
+import { useAsyncAction } from '../hooks/useAsyncAction.js'
+import { swap } from '../utils.js'
 
 // Adresy http(s) w tekście jako klikalne linki (otwierane w nowej karcie)
 const URL_RE = /(https?:\/\/[^\s]+)/g
@@ -82,20 +84,10 @@ function SectionCard({ section, index, count, startEditing = false, onSave, onDe
   const [title, setTitle] = useState(section.title)
   const [text, setText] = useState(section.text)
   const [shared, setShared] = useState(!!section.shared)
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
+  const { busy, error, run } = useAsyncAction()
 
   async function save() {
-    setBusy(true)
-    setError('')
-    try {
-      await onSave({ title: title.trim(), text, shared })
-      setEditing(false)
-    } catch (e) {
-      setError(e.message)
-    } finally {
-      setBusy(false)
-    }
+    if (await run(() => onSave({ title: title.trim(), text, shared }))) setEditing(false)
   }
 
   function cancel() {
@@ -133,7 +125,7 @@ function SectionCard({ section, index, count, startEditing = false, onSave, onDe
               <button
                 className="btn danger small"
                 disabled={busy}
-                onClick={() => window.confirm(`Usunąć sekcję „${section.title || 'bez tytułu'}”?`) && onDelete()}
+                onClick={() => window.confirm(`Usunąć sekcję „${section.title || 'bez tytułu'}”?`) && run(onDelete)}
               >
                 Usuń sekcję
               </button>
@@ -191,18 +183,10 @@ export default function InfoSections({ asset, onUpdate, adding, onAddingDone, em
   const sections = asset.info_sections ?? []
 
   async function saveSections(next) {
-    const updated = await api(`/assets/${asset.id}`, {
-      method: 'PUT',
-      body: { name: asset.name, fields: asset.fields, valuation: asset.valuation, info_sections: next },
-    })
-    onUpdate(updated)
+    onUpdate(await updateAsset(asset, { info_sections: next }))
   }
 
-  const move = (i, d) => {
-    const next = [...sections]
-    ;[next[i], next[i + d]] = [next[i + d], next[i]]
-    saveSections(next)
-  }
+  const move = (i, d) => saveSections(swap(sections, i, i + d))
 
   if (!sections.length && !adding && !emptyHint) return null
 

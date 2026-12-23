@@ -43,3 +43,11 @@ export async function api(path, { method = 'GET', body } = {}) {
   }
   return res.status === 204 ? null : res.json()
 }
+
+// Zmiana części ustawień zakładki. PUT /assets/{id} wymaga nazwy, pól i typu,
+// więc uzupełniamy je z obecnej zakładki; settings / info_sections / category pominięte = bez zmian.
+export const updateAsset = (asset, patch) =>
+  api(`/assets/${asset.id}`, {
+    method: 'PUT',
+    body: { name: asset.name, fields: asset.fields, valuation: asset.valuation, ...patch },
+  })

@@ -1,32 +1,26 @@
 import { useState } from 'react'
 import { api, setToken } from '../api.js'
+import { useAsyncAction } from '../hooks/useAsyncAction.js'
 import Modal from './Modal.jsx'
 
 export default function PasswordDialog({ onClose }) {
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
   const [repeat, setRepeat] = useState('')
-  const [error, setError] = useState('')
   const [done, setDone] = useState(false)
-  const [busy, setBusy] = useState(false)
+  const { busy, error, setError, run } = useAsyncAction()
 
-  async function submit(e) {
+  function submit(e) {
     e.preventDefault()
     if (next !== repeat) return setError('Nowe hasła się różnią')
-    setBusy(true)
-    setError('')
-    try {
+    run(async () => {
       const { access_token } = await api('/auth/password', {
         method: 'POST',
         body: { current_password: current, new_password: next },
       })
       setToken(access_token)
       setDone(true)
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setBusy(false)
-    }
+    })
   }
 
   return (

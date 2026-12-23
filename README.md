@@ -39,6 +39,8 @@ make test
 Testy API backendu (pytest, osobna baza SQLite w katalogu tymczasowym, bez sieci).
 Za pierwszym razem `make test` tworzy `backend/.venv` z zależnościami z `requirements-dev.txt`.
 
+Frontend: `make lint` (ESLint z regułami Reacta i hooków).
+
 ## Auto-deploy (mikrus)
 
 Każdy push na `main` uruchamia workflow [.github/workflows/deploy.yml](.github/workflows/deploy.yml):

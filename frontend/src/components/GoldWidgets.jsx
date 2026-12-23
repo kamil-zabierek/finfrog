@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api.js'
 import { formatDate, formatNumber } from '../format.js'
-
-const OZ = 31.1034768
+import { GRAMS_PER_OZ as OZ } from '../units.js'
 
 // Popularne gramatury sztabek
 const SIZES = [

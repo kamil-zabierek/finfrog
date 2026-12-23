@@ -1,14 +1,16 @@
 import { useState } from 'react'
+import { formatDate, plural } from '../format.js'
+import { valuationOf } from '../valuations.js'
 import RecordsSection from './RecordsSection.jsx'
 import GoldWidgets from './GoldWidgets.jsx'
 import PortfolioChart from './PortfolioChart.jsx'
 import MortgagePanel from './MortgagePanel.jsx'
-import BudgetView from './BudgetView.jsx'
+import BudgetView from './budget/BudgetView.jsx'
 import SharedView from './SharedView.jsx'
 import InfoSections from './InfoCard.jsx'
 import IncomeChart from './IncomeChart.jsx'
 
-// Stałe pola wyceny portfela – muszą się zgadzać z SNAPSHOT_FIELDS w backendzie
+// Stałe pola wyceny portfela – muszą się zgadzać z SNAPSHOT_FIELDS w backend/app/fields.py
 const SNAPSHOT_FIELDS = [
   { key: 'data', label: 'Data', type: 'date', required: true, sum: false },
   { key: 'wartosc', label: 'Wartość portfela', type: 'number', required: true, sum: false },
@@ -20,9 +22,7 @@ const STALE_MONTHS = 2
 function monthsAgoLabel(n) {
   if (n < 1) return 'mniej niż miesiąc temu'
   if (n === 1) return 'miesiąc temu'
-  const last = n % 10
-  const lastTwo = n % 100
-  return `${n} ${last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14) ? 'miesiące' : 'miesięcy'} temu`
+  return `${n} ${plural(n, 'miesiąc', 'miesiące', 'miesięcy')} temu`
 }
 
 function StaleValuationAlert({ snapshots }) {
@@ -31,8 +31,7 @@ function StaleValuationAlert({ snapshots }) {
   const last = dates.at(-1)
   const now = new Date()
   const limit = new Date(now.getFullYear(), now.getMonth() - STALE_MONTHS, now.getDate())
-  const limitIso = limit.toLocaleDateString('sv-SE')
-  if (last && last >= limitIso) return null
+  if (last && last >= limit.toLocaleDateString('sv-SE')) return null
 
   const scrollToForm = () => {
     const form = document.getElementById('nowa-wycena')
@@ -46,7 +45,7 @@ function StaleValuationAlert({ snapshots }) {
   } else {
     const [y, m, d] = last.split('-').map(Number)
     const months = (now.getFullYear() - y) * 12 + (now.getMonth() + 1 - m) - (now.getDate() < d ? 1 : 0)
-    text = `Ostatnia wycena portfela jest z ${String(d).padStart(2, '0')}.${String(m).padStart(2, '0')}.${y} (${monthsAgoLabel(months)}) – starsza niż ${STALE_MONTHS} miesiące.`
+    text = `Ostatnia wycena portfela jest z ${formatDate(last)} (${monthsAgoLabel(months)}) – starsza niż ${STALE_MONTHS} miesiące.`
   }
   return (
     <div className="alert stale-alert" role="alert">
@@ -59,98 +58,99 @@ function StaleValuationAlert({ snapshots }) {
   )
 }
 
-function recordsLabel(n) {
-  const last = n % 10
-  const lastTwo = n % 100
-  if (n === 1) return '1 rekord'
-  if (last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14)) return `${n} rekordy`
-  return `${n} rekordów`
+// Nagłówek strony zakładki: nazwa, opcjonalny opis (np. liczba rekordów) i przyciski
+function AssetHeader({ asset, subtitle, onAddInfo, addingInfo, onConfigure }) {
+  return (
+    <div className="asset-head">
+      <h2>{asset.name}</h2>
+      {subtitle !== undefined && <span className="muted">{subtitle}</span>}
+      <div className="spacer" />
+      {onAddInfo && (
+        <button
+          className="btn ghost"
+          onClick={onAddInfo}
+          disabled={addingInfo}
+          title="Dodaj sekcję informacji (np. dane polisy, kontakt)"
+        >
+          + Sekcja informacji
+        </button>
+      )}
+      <button className="btn ghost" onClick={onConfigure}>
+        ⚙ Konfiguruj zakładkę
+      </button>
+    </div>
+  )
 }
 
-export default function AssetView({ asset, onConfigure, onUpdate, onNavigate }) {
+export default function AssetView({ asset, onConfigure, onUpdate }) {
   const [entries, setEntries] = useState(null)
   const [snapshots, setSnapshots] = useState(null)
   const [addingInfo, setAddingInfo] = useState(false)
-  const info = (emptyHint = false) => (
-    <InfoSections asset={asset} onUpdate={onUpdate} adding={addingInfo} onAddingDone={() => setAddingInfo(false)} emptyHint={emptyHint} />
-  )
-  const manual = asset.valuation === 'manual'
-  const mortgage = asset.valuation === 'mortgage'
-  const empty = asset.fields.length === 0 && !asset.valuation
-  const income = asset.valuation === 'income'
+  const type = valuationOf(asset.valuation)
+  const v = asset.valuation
 
   // Udostępnione: zbiór sekcji informacji oznaczonych jako udostępnione
-  if (asset.valuation === 'shared') {
+  if (v === 'shared') {
     return (
       <section>
-        <div className="asset-head">
-          <h2>{asset.name}</h2>
-          <div className="spacer" />
-          <button className="btn ghost" onClick={onConfigure}>
-            ⚙ Konfiguruj zakładkę
-          </button>
-        </div>
+        <AssetHeader asset={asset} onConfigure={onConfigure} />
         <SharedView />
       </section>
     )
   }
 
+  const empty = asset.fields.length === 0 && !v
+  const header = (subtitle) => (
+    <AssetHeader
+      asset={asset}
+      subtitle={subtitle}
+      onAddInfo={() => setAddingInfo(true)}
+      addingInfo={addingInfo}
+      onConfigure={onConfigure}
+    />
+  )
+  const info = (
+    <InfoSections
+      asset={asset}
+      onUpdate={onUpdate}
+      adding={addingInfo}
+      onAddingDone={() => setAddingInfo(false)}
+      emptyHint={empty}
+    />
+  )
+
   // Budżet ma własny układ: pozycje w wierszach, miesiące w kolumnach
-  if (asset.valuation === 'budget') {
+  if (v === 'budget') {
     return (
       <section>
-        <div className="asset-head">
-          <h2>{asset.name}</h2>
-          <div className="spacer" />
-          <button className="btn ghost" onClick={() => setAddingInfo(true)} disabled={addingInfo} title="Dodaj sekcję informacji (np. dane polisy, kontakt)">
-            + Sekcja informacji
-          </button>
-          <button className="btn ghost" onClick={onConfigure}>
-            ⚙ Konfiguruj zakładkę
-          </button>
-        </div>
-        {info()}
+        {header()}
+        {info}
         <BudgetView asset={asset} />
       </section>
     )
   }
 
+  const count = entries?.records.length
   return (
     <section>
-      <div className="asset-head">
-        <h2>{asset.name}</h2>
-        <span className="muted">{entries ? recordsLabel(entries.records.length) : '…'}</span>
-        <div className="spacer" />
-        <button className="btn ghost" onClick={() => setAddingInfo(true)} disabled={addingInfo} title="Dodaj sekcję informacji (np. dane polisy, kontakt)">
-          + Sekcja informacji
-        </button>
-        <button className="btn ghost" onClick={onConfigure}>
-          ⚙ Konfiguruj zakładkę
-        </button>
-      </div>
+      {header(entries ? `${count} ${plural(count, 'rekord', 'rekordy', 'rekordów')}` : '…')}
+      {info}
 
-      {info(empty)}
+      {v === 'gold' && <GoldWidgets assetId={asset.id} refreshKey={entries} />}
+      {v === 'mortgage' && <MortgagePanel asset={asset} records={entries?.records} onUpdate={onUpdate} />}
+      {v === 'income' && <IncomeChart fields={asset.fields} records={entries?.records} />}
+      {v === 'manual' && <StaleValuationAlert snapshots={snapshots?.records} />}
+      {v === 'manual' && <PortfolioChart fields={asset.fields} entries={entries?.records} snapshots={snapshots?.records} />}
 
-
-      {asset.valuation === 'gold' && <GoldWidgets assetId={asset.id} refreshKey={entries} />}
-
-      {mortgage && <MortgagePanel asset={asset} records={entries?.records} onUpdate={onUpdate} />}
-
-      {income && <IncomeChart fields={asset.fields} records={entries?.records} />}
-
-      {manual && <StaleValuationAlert snapshots={snapshots?.records} />}
-
-      {manual && <PortfolioChart fields={asset.fields} entries={entries?.records} snapshots={snapshots?.records} />}
-
-      <div className={manual ? 'sections' : ''} hidden={empty}>
+      <div className={v === 'manual' ? 'sections' : ''} hidden={empty}>
         <RecordsSection
           assetId={asset.id}
           fields={asset.fields}
-          title={manual ? 'Wpłaty' : mortgage ? 'Spłaty' : income ? 'Miesiące' : null}
-          formTitle={manual ? 'Nowa wpłata' : mortgage ? 'Nowa spłata' : income ? 'Nowy miesiąc' : 'Nowy rekord'}
+          title={type.recordsTitle}
+          formTitle={type.formTitle}
           onData={setEntries}
         />
-        {manual && (
+        {v === 'manual' && (
           <RecordsSection
             assetId={asset.id}
             kind="snapshot"

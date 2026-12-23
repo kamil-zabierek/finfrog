@@ -1,30 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { formatDate } from '../format.js'
+import { ChartTip, DAY, MARGIN as M, TipRow, YAxis, crosshairHandlers, niceStep, pln, ticks, useWidth } from './chartKit.jsx'
 
-const DAY = 86400000
 const RANGE_KEY = 'finfrog_chart_range'
 const RANGES = [
   { id: 'year', label: 'Ostatnie 12 mies.' },
   { id: 'all', label: 'Od początku' },
 ]
 const HEIGHT = 280
-const M = { top: 16, right: 20, bottom: 30, left: 64 }
 
-const pln = new Intl.NumberFormat('pl-PL', { style: 'currency', currency: 'PLN', maximumFractionDigits: 2 })
-const plnAxis = new Intl.NumberFormat('pl-PL', { notation: 'compact', maximumFractionDigits: 1 })
 const pct = new Intl.NumberFormat('pl-PL', { style: 'percent', maximumFractionDigits: 2, signDisplay: 'exceptZero' })
 const signed = new Intl.NumberFormat('pl-PL', { style: 'currency', currency: 'PLN', signDisplay: 'exceptZero' })
 const monthFmt = new Intl.DateTimeFormat('pl-PL', { month: 'short', year: 'numeric', timeZone: 'UTC' })
 
 const toTime = (iso) => Date.parse(`${iso}T00:00:00Z`)
 const toIso = (t) => new Date(t).toISOString().slice(0, 10)
-
-function niceStep(range, target) {
-  const raw = range / target
-  const mag = 10 ** Math.floor(Math.log10(raw))
-  const n = raw / mag
-  return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * mag
-}
 
 // Pole daty i pole kwoty wpłaty z konfiguracji zakładki
 function depositFields(fields) {
@@ -114,18 +104,6 @@ function annualReturn(deposits, values, range) {
   return rate === null ? null : { rate, from: flows[0].t, to: end.t }
 }
 
-function useWidth(ref) {
-  const [width, setWidth] = useState(0)
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const ro = new ResizeObserver(([e]) => setWidth(e.contentRect.width))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [ref])
-  return width
-}
-
 export default function PortfolioChart({ fields, entries, snapshots }) {
   const wrapRef = useRef(null)
   const width = useWidth(wrapRef)
@@ -198,8 +176,7 @@ export default function PortfolioChart({ fields, entries, snapshots }) {
   const x = (t) => M.left + ((t - t0) / (t1 - t0)) * plotW
   const y = (v) => M.top + plotH - ((v - yMin) / (yMax - yMin)) * plotH
 
-  const yTicks = []
-  for (let v = yMin; v <= yMax + 1e-9; v += yStep) yTicks.push(v)
+  const yTicks = ticks(yMin, yMax, yStep)
 
   // Ticki osi X: początki miesięcy, przerzedzone do szerokości wykresu
   const xTicks = useMemo(() => {
@@ -228,25 +205,10 @@ export default function PortfolioChart({ fields, entries, snapshots }) {
 
   // Crosshair przyciąga się do najbliższej daty z danymi w zakresie
   const snapTimes = [...new Set([...visDeposits, ...inValues].map((p) => p.t))].sort((a, b) => a - b)
-  function onMove(e) {
-    const rect = e.currentTarget.getBoundingClientRect()
-    const px = e.clientX - rect.left
-    let best = null
-    for (const t of snapTimes) if (best === null || Math.abs(x(t) - px) < Math.abs(x(best) - px)) best = t
-    setHoverT(best)
-  }
-  function onKey(e) {
-    if (!snapTimes.length) return
-    const i = hoverT === null ? -1 : snapTimes.indexOf(hoverT)
-    if (e.key === 'ArrowRight') setHoverT(snapTimes[Math.min(snapTimes.length - 1, i + 1)])
-    else if (e.key === 'ArrowLeft') setHoverT(snapTimes[Math.max(0, i <= 0 ? 0 : i - 1)])
-    else return
-    e.preventDefault()
-  }
+  const crosshair = crosshairHandlers({ times: snapTimes, x, hoverT, setHoverT })
 
   const hoverDeposit = hoverT !== null ? depositAt(deposits, hoverT) : null
   const hoverValue = hoverT !== null ? values.find((p) => p.t === hoverT)?.v ?? null : null
-  const tipLeft = hoverT !== null && x(hoverT) > M.left + plotW / 2
 
   return (
     <div className="card chart-card">
@@ -326,19 +288,9 @@ export default function PortfolioChart({ fields, entries, snapshots }) {
               role="img"
               aria-label="Wykres: suma wpłat i wartość portfela w czasie. Dokładne wartości są w tabelach poniżej."
               tabIndex={0}
-              onMouseMove={onMove}
-              onMouseLeave={() => setHoverT(null)}
-              onKeyDown={onKey}
-              onBlur={() => setHoverT(null)}
+              {...crosshair}
             >
-              {yTicks.map((v) => (
-                <g key={v}>
-                  <line className="grid" x1={M.left} x2={M.left + plotW} y1={y(v)} y2={y(v)} />
-                  <text className="axis" x={M.left - 8} y={y(v)} dy="0.32em" textAnchor="end">
-                    {plnAxis.format(v)} zł
-                  </text>
-                </g>
-              ))}
+              <YAxis values={yTicks} y={y} plotW={plotW} />
               {xTicks.map((t) => (
                 <text key={t} className="axis" x={x(t)} y={HEIGHT - 8} textAnchor="middle">
                   {monthFmt.format(t)}
@@ -370,30 +322,13 @@ export default function PortfolioChart({ fields, entries, snapshots }) {
         )}
 
         {hoverT !== null && (
-          <div
-            className="chart-tip"
-            style={tipLeft ? { right: width - x(hoverT) + 12 } : { left: x(hoverT) + 12 }}
-            role="status"
-          >
-            <div className="tip-date">{formatDate(toIso(hoverT))}</div>
-            <div className="tip-row">
-              <i className="key key-1" />
-              <strong>{hoverDeposit !== null ? pln.format(hoverDeposit) : '—'}</strong>
-              <span>suma wpłat</span>
-            </div>
-            <div className="tip-row">
-              <i className="key key-2" />
-              <strong>{hoverValue !== null ? pln.format(hoverValue) : '—'}</strong>
-              <span>wartość portfela</span>
-            </div>
+          <ChartTip left={x(hoverT)} width={width} plotW={plotW} title={formatDate(toIso(hoverT))}>
+            <TipRow keyClass="key-1" value={hoverDeposit !== null ? pln.format(hoverDeposit) : '—'} label="suma wpłat" />
+            <TipRow keyClass="key-2" value={hoverValue !== null ? pln.format(hoverValue) : '—'} label="wartość portfela" />
             {hoverValue !== null && hoverDeposit !== null && (
-              <div className="tip-row muted">
-                <i className="key" />
-                <strong>{signed.format(hoverValue - hoverDeposit)}</strong>
-                <span>wynik</span>
-              </div>
+              <TipRow muted value={signed.format(hoverValue - hoverDeposit)} label="wynik" />
             )}
-          </div>
+          </ChartTip>
         )}
       </div>
     </div>

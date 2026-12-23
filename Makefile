@@ -2,7 +2,7 @@ COMPOSE := docker compose
 LOGIN   ?= admin
 
 .DEFAULT_GOAL := help
-.PHONY: help up stop start restart down rebuild logs ps password guest users unlock unlock-month backup test
+.PHONY: help up stop start restart down rebuild logs ps password guest users unlock unlock-month backup test lint
 
 help: ## Pokaż dostępne komendy
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -85,3 +85,10 @@ backend/.venv: backend/requirements.txt backend/requirements-dev.txt
 
 test: backend/.venv ## Testy backendu (pytest, lokalnie)
 	cd backend && .venv/bin/pytest
+
+frontend/node_modules: frontend/package-lock.json
+	cd frontend && npm ci --no-audit --no-fund
+	@touch frontend/node_modules
+
+lint: frontend/node_modules ## ESLint frontendu (lokalnie)
+	cd frontend && npm run lint
