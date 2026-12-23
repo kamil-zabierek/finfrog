@@ -7,15 +7,15 @@ from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .db import get_db
-from .models import Asset, BudgetCell, BudgetExtra, BudgetMonth, BudgetRow, User
-from .security import get_owner_user
-from .units import fmt_decimal, parse_decimal
+from ..deps import DB, BudgetAsset
+from ..helpers import HTTP_422, apply_order, next_position, utc
+from ..models import Asset, BudgetCell, BudgetExtra, BudgetMonth, BudgetRow
+from ..units import fmt_decimal, parse_decimal, to_decimal
 
 router = APIRouter(prefix="/api/assets/{asset_id}/budget", tags=["budget"])
 
@@ -68,15 +68,6 @@ class ExtraIn(BaseModel):
 
 # ---------- pomocnicze ----------
 
-def _asset(db: Session, user: User, asset_id: int) -> Asset:
-    asset = db.get(Asset, asset_id)
-    if asset is None or asset.user_id != user.id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Nie znaleziono zakładki")
-    if asset.valuation != "budget":
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Ta zakładka nie jest budżetem")
-    return asset
-
-
 def _month(db: Session, asset: Asset, month_id: int) -> BudgetMonth:
     m = db.get(BudgetMonth, month_id)
     if m is None or m.asset_id != asset.id:
@@ -115,14 +106,7 @@ def _amount(raw) -> str | None:
     try:
         return fmt_decimal(parse_decimal(raw))
     except (InvalidOperation, ValueError):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Nieprawidłowa kwota: {raw}")
-
-
-def _dec(s: str | None) -> Decimal:
-    try:
-        return Decimal(s) if s else Decimal(0)
-    except InvalidOperation:
-        return Decimal(0)
+        raise HTTPException(HTTP_422, f"Nieprawidłowa kwota: {raw}")
 
 
 def _next_month(ym: str) -> str:
@@ -146,20 +130,18 @@ def _state(db: Session, asset: Asset) -> dict:
             cells[str(c.row_id)] = {"amount": c.amount, "paid": c.paid}
             kind = kinds.get(c.row_id)
             if kind == "income":
-                income += _dec(c.amount)
+                income += to_decimal(c.amount)
             elif kind == "expense":
-                expenses += _dec(c.amount)
+                expenses += to_decimal(c.amount)
             elif kind == "info":
-                set_aside += _dec(c.amount)
+                set_aside += to_decimal(c.amount)
         extras = [{"id": e.id, "label": e.label, "amount": e.amount} for e in m.extras]
-        expenses += sum((_dec(e.amount) for e in m.extras), Decimal(0))
+        expenses += sum((to_decimal(e.amount) for e in m.extras), Decimal(0))
         out_months.append({
             "id": m.id,
             "month": m.month,
             "hidden": m.hidden,
-            "confirmed_at": m.confirmed_at.replace(tzinfo=m.confirmed_at.tzinfo or timezone.utc).isoformat()
-            if m.confirmed_at
-            else None,
+            "confirmed_at": m.confirmed_at and utc(m.confirmed_at).isoformat(),
             "cells": cells,
             "extras": extras,
             "totals": {
@@ -181,21 +163,19 @@ def _state(db: Session, asset: Asset) -> dict:
 # ---------- odczyt ----------
 
 @router.get("")
-def get_budget(asset_id: int, user: User = Depends(get_owner_user), db: Session = Depends(get_db)):
-    return _state(db, _asset(db, user, asset_id))
+def get_budget(asset: BudgetAsset, db: DB):
+    return _state(db, asset)
 
 
 # ---------- pozycje (wiersze) ----------
 
 @router.post("/rows", status_code=201)
-def add_row(asset_id: int, data: RowIn, user: User = Depends(get_owner_user), db: Session = Depends(get_db)):
-    asset = _asset(db, user, asset_id)
+def add_row(data: RowIn, asset: BudgetAsset, db: DB):
     if data.kind != "separator" and not data.label.strip():
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Podaj nazwę pozycji")
-    max_pos = db.scalar(select(func.max(BudgetRow.position)).where(BudgetRow.asset_id == asset.id))
+        raise HTTPException(HTTP_422, "Podaj nazwę pozycji")
     db.add(BudgetRow(
         asset_id=asset.id,
-        position=(max_pos + 1) if max_pos is not None else 0,
+        position=next_position(db, BudgetRow.position, BudgetRow.asset_id == asset.id),
         label=data.label.strip(),
         note=(data.note or "").strip() or None,
         kind=data.kind,
@@ -206,20 +186,15 @@ def add_row(asset_id: int, data: RowIn, user: User = Depends(get_owner_user), db
 
 # Musi być przed /rows/{row_id}
 @router.put("/rows/order")
-def reorder_rows(asset_id: int, data: OrderIn, user: User = Depends(get_owner_user), db: Session = Depends(get_db)):
-    asset = _asset(db, user, asset_id)
-    rows = {r.id: r for r in db.scalars(select(BudgetRow).where(BudgetRow.asset_id == asset.id))}
-    if set(data.ids) != set(rows) or len(data.ids) != len(rows):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Lista pozycji się nie zgadza")
-    for pos, rid in enumerate(data.ids):
-        rows[rid].position = pos
+def reorder_rows(data: OrderIn, asset: BudgetAsset, db: DB):
+    rows = db.scalars(select(BudgetRow).where(BudgetRow.asset_id == asset.id))
+    apply_order(rows, data.ids, "Lista pozycji się nie zgadza")
     db.commit()
     return _state(db, asset)
 
 
 @router.patch("/rows/{row_id}")
-def update_row(asset_id: int, row_id: int, data: RowPatch, user: User = Depends(get_owner_user), db: Session = Depends(get_db)):
-    asset = _asset(db, user, asset_id)
+def update_row(row_id: int, data: RowPatch, asset: BudgetAsset, db: DB):
     row = _row(db, asset, row_id)
     if data.label is not None:
         row.label = data.label.strip()
@@ -239,8 +214,7 @@ def update_row(asset_id: int, row_id: int, data: RowPatch, user: User = Depends(
 
 
 @router.delete("/rows/{row_id}")
-def delete_row(asset_id: int, row_id: int, user: User = Depends(get_owner_user), db: Session = Depends(get_db)):
-    asset = _asset(db, user, asset_id)
+def delete_row(row_id: int, asset: BudgetAsset, db: DB):
     row = _row(db, asset, row_id)
     if _locked_cells(db, row):
         raise HTTPException(
@@ -254,8 +228,7 @@ def delete_row(asset_id: int, row_id: int, user: User = Depends(get_owner_user),
 # ---------- miesiące (kolumny) ----------
 
 @router.post("/months", status_code=201)
-def add_month(asset_id: int, data: MonthIn, user: User = Depends(get_owner_user), db: Session = Depends(get_db)):
-    asset = _asset(db, user, asset_id)
+def add_month(data: MonthIn, asset: BudgetAsset, db: DB):
     month = data.month
     if month is None:
         last = db.scalar(select(func.max(BudgetMonth.month)).where(BudgetMonth.asset_id == asset.id))
@@ -269,8 +242,7 @@ def add_month(asset_id: int, data: MonthIn, user: User = Depends(get_owner_user)
 
 # Musi być przed /months/{month_id}
 @router.post("/months/hide-older")
-def hide_older(asset_id: int, data: HideOlderIn, user: User = Depends(get_owner_user), db: Session = Depends(get_db)):
-    asset = _asset(db, user, asset_id)
+def hide_older(data: HideOlderIn, asset: BudgetAsset, db: DB):
     months = db.scalars(
         select(BudgetMonth).where(BudgetMonth.asset_id == asset.id).order_by(BudgetMonth.month)
     ).all()
@@ -281,16 +253,14 @@ def hide_older(asset_id: int, data: HideOlderIn, user: User = Depends(get_owner_
 
 
 @router.patch("/months/{month_id}")
-def update_month(asset_id: int, month_id: int, data: MonthPatch, user: User = Depends(get_owner_user), db: Session = Depends(get_db)):
-    asset = _asset(db, user, asset_id)
+def update_month(month_id: int, data: MonthPatch, asset: BudgetAsset, db: DB):
     _month(db, asset, month_id).hidden = data.hidden
     db.commit()
     return _state(db, asset)
 
 
 @router.delete("/months/{month_id}")
-def delete_month(asset_id: int, month_id: int, user: User = Depends(get_owner_user), db: Session = Depends(get_db)):
-    asset = _asset(db, user, asset_id)
+def delete_month(month_id: int, asset: BudgetAsset, db: DB):
     month = _month(db, asset, month_id)
     _ensure_open(month)
     db.delete(month)
@@ -299,9 +269,8 @@ def delete_month(asset_id: int, month_id: int, user: User = Depends(get_owner_us
 
 
 @router.post("/months/{month_id}/confirm")
-def confirm_month(asset_id: int, month_id: int, user: User = Depends(get_owner_user), db: Session = Depends(get_db)):
+def confirm_month(month_id: int, asset: BudgetAsset, db: DB):
     """Zatwierdza (blokuje) miesiąc. Odblokowanie tylko z terminala: make unlock-month."""
-    asset = _asset(db, user, asset_id)
     month = _month(db, asset, month_id)
     if month.confirmed_at is None:
         month.confirmed_at = datetime.now(timezone.utc)
@@ -312,13 +281,12 @@ def confirm_month(asset_id: int, month_id: int, user: User = Depends(get_owner_u
 # ---------- kwoty ----------
 
 @router.put("/months/{month_id}/cells/{row_id}")
-def set_cell(asset_id: int, month_id: int, row_id: int, data: CellIn, user: User = Depends(get_owner_user), db: Session = Depends(get_db)):
-    asset = _asset(db, user, asset_id)
+def set_cell(month_id: int, row_id: int, data: CellIn, asset: BudgetAsset, db: DB):
     month = _month(db, asset, month_id)
     _ensure_open(month)
     row = _row(db, asset, row_id)
     if row.kind == "separator":
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Separator nie ma kwot")
+        raise HTTPException(HTTP_422, "Separator nie ma kwot")
     cell = db.scalar(select(BudgetCell).where(BudgetCell.month_id == month.id, BudgetCell.row_id == row.id))
     fields = data.model_fields_set
     amount = _amount(data.amount) if "amount" in fields else (cell.amount if cell else None)
@@ -338,8 +306,7 @@ def set_cell(asset_id: int, month_id: int, row_id: int, data: CellIn, user: User
 # ---------- wydatki dodatkowe ----------
 
 @router.post("/months/{month_id}/extras", status_code=201)
-def add_extra(asset_id: int, month_id: int, data: ExtraIn, user: User = Depends(get_owner_user), db: Session = Depends(get_db)):
-    asset = _asset(db, user, asset_id)
+def add_extra(month_id: int, data: ExtraIn, asset: BudgetAsset, db: DB):
     month = _month(db, asset, month_id)
     _ensure_open(month)
     pos = max((e.position for e in month.extras), default=-1) + 1
@@ -358,8 +325,7 @@ def _extra(db: Session, asset: Asset, extra_id: int) -> BudgetExtra:
 
 
 @router.put("/extras/{extra_id}")
-def update_extra(asset_id: int, extra_id: int, data: ExtraIn, user: User = Depends(get_owner_user), db: Session = Depends(get_db)):
-    asset = _asset(db, user, asset_id)
+def update_extra(extra_id: int, data: ExtraIn, asset: BudgetAsset, db: DB):
     e = _extra(db, asset, extra_id)
     e.label, e.amount = data.label.strip(), _amount(data.amount)
     db.commit()
@@ -368,8 +334,7 @@ def update_extra(asset_id: int, extra_id: int, data: ExtraIn, user: User = Depen
 
 
 @router.delete("/extras/{extra_id}")
-def delete_extra(asset_id: int, extra_id: int, user: User = Depends(get_owner_user), db: Session = Depends(get_db)):
-    asset = _asset(db, user, asset_id)
+def delete_extra(extra_id: int, asset: BudgetAsset, db: DB):
     e = _extra(db, asset, extra_id)
     month = e.month
     db.delete(e)

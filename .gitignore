@@ -9,3 +9,5 @@ screenshots/
 *.sublime-project
 *.sublime-workspace
 CLAUDE.local.md
+.venv/
+.pytest_cache/

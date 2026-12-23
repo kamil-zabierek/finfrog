@@ -17,6 +17,17 @@ def parse_decimal(raw) -> Decimal:
     return d
 
 
+def to_decimal(raw, default: Decimal = Decimal(0)) -> Decimal:
+    """Zapisana wartość -> Decimal; pusta albo nieprawidłowa (np. po zmianie typu pola) -> default."""
+    if raw is None or raw == "":
+        return default
+    try:
+        d = Decimal(str(raw))
+    except InvalidOperation:
+        return default
+    return d if d.is_finite() else default
+
+
 def fmt_decimal(d: Decimal) -> str:
     d = d.normalize()
     return format(d, "f") if d != 0 else "0"

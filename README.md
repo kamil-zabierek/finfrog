@@ -26,6 +26,19 @@ Konfiguracja: przycisk **⚙ Konfiguruj zakładkę**. Nowa zakładka: **+ Nowa z
 
 Dokumentacja: http://localhost:8080/api/docs
 
+Backend: `app/main.py` składa aplikację z routerów w `app/routers/` (auth, zakładki, rekordy, kursy,
+budżet, użytkownicy). Wspólne zależności (sesja, właściciel, zakładka z adresu) są w `app/deps.py`,
+logika pól rekordów (walidacja, wartości wyliczane, sumy) – w `app/fields.py`.
+
+## Testy
+
+```bash
+make test
+```
+
+Testy API backendu (pytest, osobna baza SQLite w katalogu tymczasowym, bez sieci).
+Za pierwszym razem `make test` tworzy `backend/.venv` z zależnościami z `requirements-dev.txt`.
+
 ## Auto-deploy (mikrus)
 
 Każdy push na `main` uruchamia workflow [.github/workflows/deploy.yml](.github/workflows/deploy.yml):

@@ -3,13 +3,13 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from .fields import COMPUTED_TYPES
 from .units import DEFAULT_MASS_UNIT
 
 # "year" – rok (np. 2025); "month" – miesiąc (RRRR-MM);
 # "total" – wyliczana suma pól liczbowych rekordu; "difference" – pierwsze pole liczbowe minus pozostałe
 # (pól wyliczanych nie wpisuje się)
 FieldType = Literal["date", "number", "text", "mass", "year", "month", "total", "difference"]
-COMPUTED_TYPES = ("total", "difference")
 MassUnit = Literal["g", "kg", "oz"]
 
 

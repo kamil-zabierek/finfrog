@@ -2,7 +2,7 @@ COMPOSE := docker compose
 LOGIN   ?= admin
 
 .DEFAULT_GOAL := help
-.PHONY: help up stop start restart down rebuild logs ps password guest users unlock unlock-month backup
+.PHONY: help up stop start restart down rebuild logs ps password guest users unlock unlock-month backup test
 
 help: ## Pokaż dostępne komendy
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -77,3 +77,11 @@ backup: ## Kopia bazy do katalogu backups/
 	$(COMPOSE) exec -T backend python -c "import sqlite3; s=sqlite3.connect('/data/finfrog.db'); d=sqlite3.connect('/tmp/backup.db'); s.backup(d); d.close()"
 	$(COMPOSE) cp backend:/tmp/backup.db backups/finfrog-$$(date +%Y%m%d-%H%M%S).db
 	@ls -1t backups | head -1 | sed 's|^|>> Zapisano backups/|'
+
+backend/.venv: backend/requirements.txt backend/requirements-dev.txt
+	python3 -m venv backend/.venv
+	backend/.venv/bin/pip install -q -r backend/requirements-dev.txt
+	@touch backend/.venv
+
+test: backend/.venv ## Testy backendu (pytest, lokalnie)
+	cd backend && .venv/bin/pytest
