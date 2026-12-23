@@ -315,7 +315,6 @@ function AddRowForm({ onAdd }) {
   )
 }
 
-const ROW_FIELDS = ['label', 'note', 'kind', 'hidden']
 const rowKey = (r) => JSON.stringify([r.id, r.label, r.note || '', r.kind, !!r.hidden])
 
 export default function BudgetView({ asset }) {
@@ -421,36 +420,20 @@ export default function BudgetView({ asset }) {
     setSaving(true)
     setError('')
     try {
-      for (const id of draft.deleted) await api(`${base}/rows/${id}`, { method: 'DELETE' })
-      const original = new Map(data.rows.map((r) => [r.id, r]))
-      // Usunięte numery mogą zostać nadane nowym pozycjom (SQLite), więc ich nie liczymy jako znanych
-      const known = new Set(data.rows.filter((r) => !draft.deleted.includes(r.id)).map((r) => r.id))
-      const idMap = {}
-      for (const r of draft.rows) {
-        if (r.isNew) {
-          const state = await api(`${base}/rows`, { method: 'POST', body: { label: r.label, note: r.note, kind: r.kind } })
-          const created = state.rows.find((x) => !known.has(x.id))
-          known.add(created.id)
-          idMap[r.id] = created.id
-          if (r.hidden) await api(`${base}/rows/${created.id}`, { method: 'PATCH', body: { hidden: true } })
-          continue
-        }
-        const o = original.get(r.id)
-        const patch = {}
-        for (const f of ROW_FIELDS) {
-          const a = f === 'note' ? r.note || '' : r[f]
-          const b = f === 'note' ? o.note || '' : o[f]
-          if (a !== b) patch[f] = f === 'label' ? r.label.trim() : a
-        }
-        if (Object.keys(patch).length) await api(`${base}/rows/${r.id}`, { method: 'PATCH', body: patch })
+      // Cała lista w docelowej kolejności, jednym żądaniem – serwer zapisuje ją w całości albo wcale
+      const body = {
+        rows: draft.rows.map((r) => ({
+          id: r.isNew ? null : r.id,
+          label: r.label.trim(),
+          note: r.note || null,
+          kind: r.kind,
+          hidden: !!r.hidden,
+        })),
       }
-      const ids = draft.rows.map((r) => idMap[r.id] ?? r.id)
-      setData(await api(`${base}/rows/order`, { method: 'PUT', body: { ids } }))
+      setData(await api(`${base}/rows`, { method: 'PUT', body }))
       setDraft(null)
     } catch (e) {
-      setError(`${e.message} – część zmian mogła zostać zapisana, sprawdź listę pozycji`)
-      setData(await api(base).catch(() => data))
-      setDraft(null)
+      setError(e.message) // nic nie zostało zapisane – szkic zostaje do poprawienia
     } finally {
       setSaving(false)
     }

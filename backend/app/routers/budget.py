@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..deps import DB, BudgetAsset
-from ..helpers import HTTP_422, apply_order, next_position, utc
+from ..helpers import HTTP_422, utc
 from ..models import Asset, BudgetCell, BudgetExtra, BudgetMonth, BudgetRow
 from ..units import fmt_decimal, parse_decimal, to_decimal
 
@@ -27,10 +27,17 @@ MONTH_RE = r"^\d{4}-(0[1-9]|1[0-2])$"
 
 # ---------- schematy ----------
 
-class RowIn(BaseModel):
+class RowSave(BaseModel):
+    id: int | None = None  # None = nowa pozycja
     label: str = Field(default="", max_length=100)
     note: str | None = Field(default=None, max_length=200)
     kind: RowKind = "expense"
+    hidden: bool = False
+
+
+class RowsIn(BaseModel):
+    # Cała lista pozycji w docelowej kolejności; pozycje spoza listy zostaną usunięte
+    rows: list[RowSave] = Field(max_length=500)
 
 
 class RowPatch(BaseModel):
@@ -38,10 +45,6 @@ class RowPatch(BaseModel):
     note: str | None = Field(default=None, max_length=200)
     kind: RowKind | None = None
     hidden: bool | None = None
-
-
-class OrderIn(BaseModel):
-    ids: list[int]
 
 
 class MonthIn(BaseModel):
@@ -127,13 +130,19 @@ def _ensure_open(month: BudgetMonth) -> None:
         )
 
 
-def _locked_cells(db: Session, row: BudgetRow) -> int:
-    """Ile kwot tej pozycji jest w zatwierdzonych miesiącach."""
-    return db.scalar(
-        select(func.count())
-        .select_from(BudgetCell)
+def _locked_row_ids(db: Session, asset: Asset) -> set[int]:
+    """Pozycje z kwotami w zatwierdzonych miesiącach – nie można ich usunąć ani zmienić ich rodzaju."""
+    return set(db.scalars(
+        select(BudgetCell.row_id)
         .join(BudgetMonth, BudgetCell.month_id == BudgetMonth.id)
-        .where(BudgetCell.row_id == row.id, BudgetMonth.confirmed_at.is_not(None))
+        .where(BudgetMonth.asset_id == asset.id, BudgetMonth.confirmed_at.is_not(None))
+    ))
+
+
+def _locked_error(row: BudgetRow, action: str) -> HTTPException:
+    name = f"„{row.label}”" if row.label else "(separator)"
+    return HTTPException(
+        status.HTTP_409_CONFLICT, f"Pozycja {name} ma kwoty w zatwierdzonych miesiącach – nie można {action}"
     )
 
 
@@ -207,26 +216,37 @@ def get_budget(asset: BudgetAsset, db: DB):
 
 # ---------- pozycje (wiersze) ----------
 
-@router.post("/rows", status_code=201, response_model=BudgetOut)
-def add_row(data: RowIn, asset: BudgetAsset, db: DB):
-    if data.kind != "separator" and not data.label.strip():
-        raise HTTPException(HTTP_422, "Podaj nazwę pozycji")
-    db.add(BudgetRow(
-        asset_id=asset.id,
-        position=next_position(db, BudgetRow.position, BudgetRow.asset_id == asset.id),
-        label=data.label.strip(),
-        note=(data.note or "").strip() or None,
-        kind=data.kind,
-    ))
-    db.commit()
-    return _state(db, asset)
+@router.put("/rows", response_model=BudgetOut)
+def save_rows(data: RowsIn, asset: BudgetAsset, db: DB):
+    """Zapisuje całą listę pozycji naraz – nowe, zmienione, usunięte i kolejność – w jednej transakcji.
+    Przy błędzie nic nie zostaje zapisane."""
+    existing = {r.id: r for r in db.scalars(select(BudgetRow).where(BudgetRow.asset_id == asset.id))}
+    kept = [r.id for r in data.rows if r.id is not None]
+    if len(kept) != len(set(kept)) or not set(kept) <= existing.keys():
+        raise HTTPException(HTTP_422, "Lista pozycji się nie zgadza – odśwież stronę")
+    if any(r.kind != "separator" and not r.label.strip() for r in data.rows):
+        raise HTTPException(HTTP_422, "Każda pozycja (poza separatorem) musi mieć nazwę")
 
+    # Najpierw wszystkie sprawdzenia, potem zmiany
+    locked = _locked_row_ids(db, asset)
+    removed = [row for row_id, row in existing.items() if row_id not in kept]
+    for row in removed:
+        if row.id in locked:
+            raise _locked_error(row, "jej usunąć")
+    for r in data.rows:
+        if r.id is not None and r.id in locked and r.kind != existing[r.id].kind:
+            raise _locked_error(existing[r.id], "zmienić jej rodzaju")
 
-# Musi być przed /rows/{row_id}
-@router.put("/rows/order", response_model=BudgetOut)
-def reorder_rows(data: OrderIn, asset: BudgetAsset, db: DB):
-    rows = db.scalars(select(BudgetRow).where(BudgetRow.asset_id == asset.id))
-    apply_order(rows, data.ids, "Lista pozycji się nie zgadza")
+    for row in removed:
+        db.delete(row)
+    for pos, r in enumerate(data.rows):
+        row = existing[r.id] if r.id is not None else BudgetRow(asset_id=asset.id)
+        row.position = pos
+        row.label = r.label.strip()
+        row.note = (r.note or "").strip() or None
+        row.kind = r.kind
+        row.hidden = r.hidden
+        db.add(row)
     db.commit()
     return _state(db, asset)
 
@@ -241,24 +261,9 @@ def update_row(row_id: int, data: RowPatch, asset: BudgetAsset, db: DB):
     if data.hidden is not None:
         row.hidden = data.hidden  # tylko widok – sumy liczą się bez zmian
     if data.kind is not None and data.kind != row.kind:
-        if _locked_cells(db, row):
-            raise HTTPException(
-                status.HTTP_409_CONFLICT,
-                "Pozycja ma kwoty w zatwierdzonych miesiącach – nie można zmienić jej rodzaju",
-            )
+        if row.id in _locked_row_ids(db, asset):
+            raise _locked_error(row, "zmienić jej rodzaju")
         row.kind = data.kind
-    db.commit()
-    return _state(db, asset)
-
-
-@router.delete("/rows/{row_id}", response_model=BudgetOut)
-def delete_row(row_id: int, asset: BudgetAsset, db: DB):
-    row = _row(db, asset, row_id)
-    if _locked_cells(db, row):
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, "Pozycja ma kwoty w zatwierdzonych miesiącach – nie można jej usunąć"
-        )
-    db.delete(row)
     db.commit()
     return _state(db, asset)
 

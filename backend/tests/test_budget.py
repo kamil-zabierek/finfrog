@@ -22,6 +22,12 @@ def row_id(state, label):
     return next(r["id"] for r in state["rows"] if r["label"] == label)
 
 
+def add_rows(budget, *rows):
+    """Dopisuje pozycje na końcu listy (przez zapis całej listy)."""
+    current = budget("GET")["rows"]
+    return budget("PUT", "/rows", {"rows": current + [dict(r) for r in rows]})
+
+
 def test_not_a_budget(client, auth):
     a = make_asset(client, auth)
     assert client.get(f"/api/assets/{a['id']}/budget", headers=auth).status_code == 404
@@ -31,27 +37,53 @@ def test_empty_state(budget):
     assert budget("GET") == {"rows": [], "months": []}
 
 
-def test_rows(budget):
-    budget("POST", "/rows", {"label": "", "kind": "expense"}, status=422)
-    s = budget("POST", "/rows", {"label": " Pensja ", "kind": "income"}, status=201)
-    s = budget("POST", "/rows", {"label": "", "kind": "separator"}, status=201)
-    s = budget("POST", "/rows", {"label": "Prąd", "note": " 12 34 ", "kind": "expense"}, status=201)
-    assert [(r["label"], r["kind"], r["note"]) for r in s["rows"]] == [
-        ("Pensja", "income", None),
-        ("", "separator", None),
-        ("Prąd", "expense", "12 34"),
+def test_save_rows(budget):
+    s = budget("PUT", "/rows", {"rows": [
+        {"label": " Pensja ", "kind": "income"},
+        {"label": "", "kind": "separator"},
+        {"label": "Prąd", "note": " 12 34 ", "kind": "expense", "hidden": True},
+    ]})
+    assert [(r["label"], r["kind"], r["note"], r["hidden"]) for r in s["rows"]] == [
+        ("Pensja", "income", None, False),
+        ("", "separator", None, False),
+        ("Prąd", "expense", "12 34", True),
     ]
-    ids = [r["id"] for r in s["rows"]]
-    s = budget("PUT", "/rows/order", {"ids": ids[::-1]})
-    assert [r["id"] for r in s["rows"]] == ids[::-1]
-    budget("PUT", "/rows/order", {"ids": ids[:1]}, status=422)
+    pensja, sep, prad = s["rows"]
 
-    s = budget("PATCH", f"/rows/{ids[2]}", {"label": " Gaz ", "note": "", "hidden": True, "kind": "info"})
-    r = next(r for r in s["rows"] if r["id"] == ids[2])
-    assert (r["label"], r["note"], r["hidden"], r["kind"]) == ("Gaz", None, True, "info")
+    # jedna operacja: zmiana, usunięcie (separator), nowa pozycja i nowa kolejność
+    s = budget("PUT", "/rows", {"rows": [
+        {"label": "Woda", "kind": "expense"},
+        {**prad, "label": " Gaz ", "note": "", "kind": "info"},
+        pensja,
+    ]})
+    assert [(r["label"], r["kind"], r["note"]) for r in s["rows"]] == [
+        ("Woda", "expense", None),
+        ("Gaz", "info", None),
+        ("Pensja", "income", None),
+    ]
+    assert s["rows"][1]["id"] == prad["id"] and s["rows"][2]["id"] == pensja["id"]
+    assert sep["id"] not in [r["id"] for r in s["rows"]]
 
-    s = budget("DELETE", f"/rows/{ids[1]}")
-    assert ids[1] not in [r["id"] for r in s["rows"]]
+    assert budget("PUT", "/rows", {"rows": []})["rows"] == []
+
+
+def test_save_rows_validation(budget):
+    s = add_rows(budget, {"label": "Prąd"})
+    prad = s["rows"][0]
+    budget("PUT", "/rows", {"rows": [{"label": "", "kind": "expense"}]}, status=422)
+    budget("PUT", "/rows", {"rows": [prad, prad]}, status=422)  # duplikat
+    budget("PUT", "/rows", {"rows": [{**prad, "id": 9999}]}, status=422)  # obca / nieistniejąca
+    budget("PUT", "/rows", {"rows": [{"label": "x", "kind": "inne"}]}, status=422)
+    assert budget("GET")["rows"] == [prad]  # nic się nie zmieniło
+
+
+def test_patch_row(budget):
+    s = add_rows(budget, {"label": "Prąd"})
+    rid = s["rows"][0]["id"]
+    s = budget("PATCH", f"/rows/{rid}", {"label": " Gaz ", "note": "", "hidden": True, "kind": "info"})
+    assert (s["rows"][0]["label"], s["rows"][0]["note"], s["rows"][0]["hidden"], s["rows"][0]["kind"]) == (
+        "Gaz", None, True, "info"
+    )
     budget("PATCH", "/rows/9999", {"label": "x"}, status=404)
 
 
@@ -76,10 +108,13 @@ def test_months(budget):
 
 
 def test_cells_and_totals(budget):
-    budget("POST", "/rows", {"label": "Pensja", "kind": "income"}, status=201)
-    budget("POST", "/rows", {"label": "Prąd", "kind": "expense"}, status=201)
-    budget("POST", "/rows", {"label": "Nadpłata", "kind": "info"}, status=201)
-    s = budget("POST", "/rows", {"label": "", "kind": "separator"}, status=201)
+    add_rows(
+        budget,
+        {"label": "Pensja", "kind": "income"},
+        {"label": "Prąd", "kind": "expense"},
+        {"label": "Nadpłata", "kind": "info"},
+        {"label": "", "kind": "separator"},
+    )
     s = budget("POST", "/months", {"month": "2026-01"}, status=201)
     m = s["months"][0]["id"]
     income, power, extra, sep = (r["id"] for r in s["rows"])
@@ -118,8 +153,7 @@ def test_cells_and_totals(budget):
 
 
 def test_confirmed_month_is_locked(budget):
-    s = budget("POST", "/rows", {"label": "Prąd", "kind": "expense"}, status=201)
-    s = budget("POST", "/rows", {"label": "Woda", "kind": "expense"}, status=201)
+    s = add_rows(budget, {"label": "Prąd", "kind": "expense"}, {"label": "Woda", "kind": "expense"})
     power, water = row_id(s, "Prąd"), row_id(s, "Woda")
     s = budget("POST", "/months", {"month": "2026-01"}, status=201)
     m = s["months"][0]["id"]
@@ -141,10 +175,19 @@ def test_confirmed_month_is_locked(budget):
     # ukrywanie to tylko widok – dozwolone
     budget("PATCH", f"/months/{m}", {"hidden": True})
 
-    # pozycja z kwotą w zatwierdzonym miesiącu
+    # pozycja z kwotą w zatwierdzonym miesiącu: bez zmiany rodzaju i bez usuwania
     budget("PATCH", f"/rows/{power}", {"kind": "income"}, status=409)
-    budget("DELETE", f"/rows/{power}", status=409)
+    rows = budget("GET")["rows"]
+    p, w = rows
+    detail = budget("PUT", "/rows", {"rows": [{**p, "kind": "income"}, w]}, status=409)["detail"]
+    assert "„Prąd”" in detail and "rodzaju" in detail
+    # zapis jest w całości albo wcale: usunięcie Wody nie przechodzi razem z usunięciem Prądu
+    detail = budget("PUT", "/rows", {"rows": []}, status=409)["detail"]
+    assert "„Prąd”" in detail and "usunąć" in detail
+    assert budget("GET")["rows"] == rows
+    # zmiana nazwy, ukrycie i kolejność są dozwolone
     budget("PATCH", f"/rows/{power}", {"label": "Prąd 2", "kind": "expense"})
     # pozycja bez kwot – można zmienić i usunąć
-    budget("PATCH", f"/rows/{water}", {"kind": "income"})
-    budget("DELETE", f"/rows/{water}")
+    s = budget("PUT", "/rows", {"rows": [{**p, "label": "Prąd 2", "hidden": True}]})
+    assert [(r["id"], r["label"], r["hidden"]) for r in s["rows"]] == [(power, "Prąd 2", True)]
+    assert str(power) in s["months"][0]["cells"]
