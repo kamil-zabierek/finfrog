@@ -66,6 +66,50 @@ class ExtraIn(BaseModel):
     amount: str | float | int | None = None
 
 
+# Odpowiedź każdego endpointu: pełny stan budżetu (kwoty jako tekst, jak w rekordach)
+
+class RowOut(BaseModel):
+    id: int
+    label: str
+    note: str | None
+    kind: RowKind
+    hidden: bool
+
+
+class CellOut(BaseModel):
+    amount: str | None
+    paid: bool
+
+
+class ExtraOut(BaseModel):
+    id: int
+    label: str
+    amount: str | None
+
+
+class MonthTotals(BaseModel):
+    income: str
+    expenses: str  # wydatki + sekcja „Dodatkowe”
+    remaining: str  # income − expenses
+    set_aside: str  # pozycje odkładane („info”)
+    after_set_aside: str  # remaining − set_aside
+
+
+class MonthOut(BaseModel):
+    id: int
+    month: str  # RRRR-MM
+    hidden: bool
+    confirmed_at: datetime | None
+    cells: dict[str, CellOut]  # klucz: id pozycji
+    extras: list[ExtraOut]
+    totals: MonthTotals
+
+
+class BudgetOut(BaseModel):
+    rows: list[RowOut]
+    months: list[MonthOut]
+
+
 # ---------- pomocnicze ----------
 
 def _month(db: Session, asset: Asset, month_id: int) -> BudgetMonth:
@@ -114,62 +158,56 @@ def _next_month(ym: str) -> str:
     return f"{y + (m == 12)}-{m % 12 + 1:02d}"
 
 
-def _state(db: Session, asset: Asset) -> dict:
+def _month_out(m: BudgetMonth, kinds: dict[int, str]) -> MonthOut:
+    sums = {"income": Decimal(0), "expense": Decimal(0), "info": Decimal(0)}
+    for c in m.cells:
+        kind = kinds.get(c.row_id)
+        if kind in sums:
+            sums[kind] += to_decimal(c.amount)
+    income = sums["income"]
+    expenses = sums["expense"] + sum((to_decimal(e.amount) for e in m.extras), Decimal(0))
+    set_aside = sums["info"]
+    return MonthOut(
+        id=m.id,
+        month=m.month,
+        hidden=m.hidden,
+        confirmed_at=utc(m.confirmed_at),
+        cells={str(c.row_id): CellOut(amount=c.amount, paid=c.paid) for c in m.cells},
+        extras=[ExtraOut(id=e.id, label=e.label, amount=e.amount) for e in m.extras],
+        totals=MonthTotals(
+            income=fmt_decimal(income),
+            expenses=fmt_decimal(expenses),
+            remaining=fmt_decimal(income - expenses),
+            set_aside=fmt_decimal(set_aside),
+            after_set_aside=fmt_decimal(income - expenses - set_aside),
+        ),
+    )
+
+
+def _state(db: Session, asset: Asset) -> BudgetOut:
     rows = db.scalars(
         select(BudgetRow).where(BudgetRow.asset_id == asset.id).order_by(BudgetRow.position, BudgetRow.id)
     ).all()
-    kinds = {r.id: r.kind for r in rows}
     months = db.scalars(
         select(BudgetMonth).where(BudgetMonth.asset_id == asset.id).order_by(BudgetMonth.month)
     ).all()
-    out_months = []
-    for m in months:
-        income = expenses = set_aside = Decimal(0)
-        cells = {}
-        for c in m.cells:
-            cells[str(c.row_id)] = {"amount": c.amount, "paid": c.paid}
-            kind = kinds.get(c.row_id)
-            if kind == "income":
-                income += to_decimal(c.amount)
-            elif kind == "expense":
-                expenses += to_decimal(c.amount)
-            elif kind == "info":
-                set_aside += to_decimal(c.amount)
-        extras = [{"id": e.id, "label": e.label, "amount": e.amount} for e in m.extras]
-        expenses += sum((to_decimal(e.amount) for e in m.extras), Decimal(0))
-        out_months.append({
-            "id": m.id,
-            "month": m.month,
-            "hidden": m.hidden,
-            "confirmed_at": m.confirmed_at and utc(m.confirmed_at).isoformat(),
-            "cells": cells,
-            "extras": extras,
-            "totals": {
-                "income": fmt_decimal(income),
-                "expenses": fmt_decimal(expenses),
-                "remaining": fmt_decimal(income - expenses),
-                "set_aside": fmt_decimal(set_aside),
-                "after_set_aside": fmt_decimal(income - expenses - set_aside),
-            },
-        })
-    return {
-        "rows": [
-            {"id": r.id, "label": r.label, "note": r.note, "kind": r.kind, "hidden": r.hidden} for r in rows
-        ],
-        "months": out_months,
-    }
+    kinds = {r.id: r.kind for r in rows}
+    return BudgetOut(
+        rows=[RowOut(id=r.id, label=r.label, note=r.note, kind=r.kind, hidden=r.hidden) for r in rows],
+        months=[_month_out(m, kinds) for m in months],
+    )
 
 
 # ---------- odczyt ----------
 
-@router.get("")
+@router.get("", response_model=BudgetOut)
 def get_budget(asset: BudgetAsset, db: DB):
     return _state(db, asset)
 
 
 # ---------- pozycje (wiersze) ----------
 
-@router.post("/rows", status_code=201)
+@router.post("/rows", status_code=201, response_model=BudgetOut)
 def add_row(data: RowIn, asset: BudgetAsset, db: DB):
     if data.kind != "separator" and not data.label.strip():
         raise HTTPException(HTTP_422, "Podaj nazwę pozycji")
@@ -185,7 +223,7 @@ def add_row(data: RowIn, asset: BudgetAsset, db: DB):
 
 
 # Musi być przed /rows/{row_id}
-@router.put("/rows/order")
+@router.put("/rows/order", response_model=BudgetOut)
 def reorder_rows(data: OrderIn, asset: BudgetAsset, db: DB):
     rows = db.scalars(select(BudgetRow).where(BudgetRow.asset_id == asset.id))
     apply_order(rows, data.ids, "Lista pozycji się nie zgadza")
@@ -193,7 +231,7 @@ def reorder_rows(data: OrderIn, asset: BudgetAsset, db: DB):
     return _state(db, asset)
 
 
-@router.patch("/rows/{row_id}")
+@router.patch("/rows/{row_id}", response_model=BudgetOut)
 def update_row(row_id: int, data: RowPatch, asset: BudgetAsset, db: DB):
     row = _row(db, asset, row_id)
     if data.label is not None:
@@ -213,7 +251,7 @@ def update_row(row_id: int, data: RowPatch, asset: BudgetAsset, db: DB):
     return _state(db, asset)
 
 
-@router.delete("/rows/{row_id}")
+@router.delete("/rows/{row_id}", response_model=BudgetOut)
 def delete_row(row_id: int, asset: BudgetAsset, db: DB):
     row = _row(db, asset, row_id)
     if _locked_cells(db, row):
@@ -227,7 +265,7 @@ def delete_row(row_id: int, asset: BudgetAsset, db: DB):
 
 # ---------- miesiące (kolumny) ----------
 
-@router.post("/months", status_code=201)
+@router.post("/months", status_code=201, response_model=BudgetOut)
 def add_month(data: MonthIn, asset: BudgetAsset, db: DB):
     month = data.month
     if month is None:
@@ -241,7 +279,7 @@ def add_month(data: MonthIn, asset: BudgetAsset, db: DB):
 
 
 # Musi być przed /months/{month_id}
-@router.post("/months/hide-older")
+@router.post("/months/hide-older", response_model=BudgetOut)
 def hide_older(data: HideOlderIn, asset: BudgetAsset, db: DB):
     months = db.scalars(
         select(BudgetMonth).where(BudgetMonth.asset_id == asset.id).order_by(BudgetMonth.month)
@@ -252,14 +290,14 @@ def hide_older(data: HideOlderIn, asset: BudgetAsset, db: DB):
     return _state(db, asset)
 
 
-@router.patch("/months/{month_id}")
+@router.patch("/months/{month_id}", response_model=BudgetOut)
 def update_month(month_id: int, data: MonthPatch, asset: BudgetAsset, db: DB):
     _month(db, asset, month_id).hidden = data.hidden
     db.commit()
     return _state(db, asset)
 
 
-@router.delete("/months/{month_id}")
+@router.delete("/months/{month_id}", response_model=BudgetOut)
 def delete_month(month_id: int, asset: BudgetAsset, db: DB):
     month = _month(db, asset, month_id)
     _ensure_open(month)
@@ -268,7 +306,7 @@ def delete_month(month_id: int, asset: BudgetAsset, db: DB):
     return _state(db, asset)
 
 
-@router.post("/months/{month_id}/confirm")
+@router.post("/months/{month_id}/confirm", response_model=BudgetOut)
 def confirm_month(month_id: int, asset: BudgetAsset, db: DB):
     """Zatwierdza (blokuje) miesiąc. Odblokowanie tylko z terminala: make unlock-month."""
     month = _month(db, asset, month_id)
@@ -280,7 +318,7 @@ def confirm_month(month_id: int, asset: BudgetAsset, db: DB):
 
 # ---------- kwoty ----------
 
-@router.put("/months/{month_id}/cells/{row_id}")
+@router.put("/months/{month_id}/cells/{row_id}", response_model=BudgetOut)
 def set_cell(month_id: int, row_id: int, data: CellIn, asset: BudgetAsset, db: DB):
     month = _month(db, asset, month_id)
     _ensure_open(month)
@@ -305,7 +343,7 @@ def set_cell(month_id: int, row_id: int, data: CellIn, asset: BudgetAsset, db: D
 
 # ---------- wydatki dodatkowe ----------
 
-@router.post("/months/{month_id}/extras", status_code=201)
+@router.post("/months/{month_id}/extras", status_code=201, response_model=BudgetOut)
 def add_extra(month_id: int, data: ExtraIn, asset: BudgetAsset, db: DB):
     month = _month(db, asset, month_id)
     _ensure_open(month)
@@ -324,7 +362,7 @@ def _extra(db: Session, asset: Asset, extra_id: int) -> BudgetExtra:
     return e
 
 
-@router.put("/extras/{extra_id}")
+@router.put("/extras/{extra_id}", response_model=BudgetOut)
 def update_extra(extra_id: int, data: ExtraIn, asset: BudgetAsset, db: DB):
     e = _extra(db, asset, extra_id)
     e.label, e.amount = data.label.strip(), _amount(data.amount)
@@ -333,7 +371,7 @@ def update_extra(extra_id: int, data: ExtraIn, asset: BudgetAsset, db: DB):
     return _state(db, asset)
 
 
-@router.delete("/extras/{extra_id}")
+@router.delete("/extras/{extra_id}", response_model=BudgetOut)
 def delete_extra(extra_id: int, asset: BudgetAsset, db: DB):
     e = _extra(db, asset, extra_id)
     month = e.month

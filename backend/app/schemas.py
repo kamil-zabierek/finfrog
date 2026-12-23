@@ -36,11 +36,16 @@ class FieldDef(BaseModel):
         return self
 
 
+# Typ zakładki (pole `valuation`):
 # "gold" – kurs złota NBP × masa; "manual" – wartość portfela wpisywana ręcznie (wyceny);
-# "mortgage" – kredyt: dane kredytu w settings, rekordy to spłaty (kapitał / odsetki)
+# "mortgage" – kredyt: dane kredytu w settings, rekordy to spłaty (kapitał / odsetki);
+# "budget" – budżet miesięczny: pozycje × miesiące (osobne API w routers/budget.py);
+# "income" – dochód: wykres wszystkich kolumn liczbowych w czasie;
 # "shared" – zakładka zbierająca sekcje informacji oznaczone jako udostępnione
 Valuation = Literal["gold", "manual", "mortgage", "budget", "income", "shared"]
 
+# "entry" – zwykły rekord zakładki; "snapshot" – wycena portfela na dzień (tylko przy valuation="manual")
+RecordKind = Literal["entry", "snapshot"]
 
 
 class MortgageSettings(BaseModel):
@@ -48,7 +53,6 @@ class MortgageSettings(BaseModel):
     amount: str = Field(pattern=r"^\d+(\.\d+)?$")  # kwota kredytu, PLN – do „Pozostało do spłaty”
     capital_key: str = "rata"  # pole ze spłaconym kapitałem
     interest_key: str = "odsetki"  # pole z zapłaconymi odsetkami
-RecordKind = Literal["entry", "snapshot"]
 
 
 class InfoSection(BaseModel):

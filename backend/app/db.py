@@ -28,50 +28,54 @@ class Base(DeclarativeBase):
     pass
 
 
+# Kolumny dodane po pierwszej wersji schematu: (tabela, kolumna, definicja SQL).
+# Dodawane w tej kolejności, gdy tabela istnieje, a kolumny jeszcze nie ma.
+ADDED_COLUMNS = [
+    ("users", "role", "VARCHAR(20) NOT NULL DEFAULT 'owner'"),
+    ("users", "last_login_at", "DATETIME"),
+    ("users", "owner_id", "INTEGER REFERENCES users(id) ON DELETE CASCADE"),
+    ("assets", "valuation", "VARCHAR(20)"),
+    ("assets", "settings", "JSON"),
+    ("assets", "notes", "TEXT"),
+    ("assets", "category", "VARCHAR(50)"),
+    ("assets", "info_sections", "JSON"),
+    ("records", "confirmed_at", "DATETIME"),
+    ("records", "kind", "VARCHAR(20) NOT NULL DEFAULT 'entry'"),
+    ("budget_rows", "hidden", "BOOLEAN NOT NULL DEFAULT 0"),
+    ("budget_months", "confirmed_at", "DATETIME"),
+]
+
+
+def _notes_to_info_sections(conn) -> None:
+    """Dotychczasowa notatka staje się pierwszą sekcją „Informacje”."""
+    rows = conn.exec_driver_sql("SELECT id, notes FROM assets WHERE notes IS NOT NULL AND notes != ''").fetchall()
+    for asset_id, notes in rows:
+        conn.exec_driver_sql(
+            "UPDATE assets SET info_sections = ?, notes = NULL WHERE id = ?",
+            (json.dumps([{"title": "Informacje", "text": notes}], ensure_ascii=False), asset_id),
+        )
+
+
+# Przenoszenie danych zaraz po dodaniu danej kolumny
+AFTER_ADD = {("assets", "info_sections"): _notes_to_info_sections}
+
+
 def migrate() -> None:
     """Proste migracje dla istniejących baz (create_all nie dodaje kolumn)."""
     if not _is_sqlite:
         return
     with engine.begin() as conn:
-        ucols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(users)")}
-        if ucols and "role" not in ucols:
-            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN role VARCHAR(20) NOT NULL DEFAULT 'owner'")
-        if ucols and "last_login_at" not in ucols:
-            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN last_login_at DATETIME")
-        if ucols and "owner_id" not in ucols:
-            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN owner_id INTEGER REFERENCES users(id) ON DELETE CASCADE")
-        cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(assets)")}
-        if cols and "valuation" not in cols:
-            conn.exec_driver_sql("ALTER TABLE assets ADD COLUMN valuation VARCHAR(20)")
-        if cols and "settings" not in cols:
-            conn.exec_driver_sql("ALTER TABLE assets ADD COLUMN settings JSON")
-        if cols and "notes" not in cols:
-            conn.exec_driver_sql("ALTER TABLE assets ADD COLUMN notes TEXT")
-        if cols and "category" not in cols:
-            conn.exec_driver_sql("ALTER TABLE assets ADD COLUMN category VARCHAR(50)")
-        if cols and "info_sections" not in cols:
-            conn.exec_driver_sql("ALTER TABLE assets ADD COLUMN info_sections JSON")
-            # dotychczasowa notatka staje się pierwszą sekcją „Informacje”
-            for asset_id, notes in conn.exec_driver_sql(
-                "SELECT id, notes FROM assets WHERE notes IS NOT NULL AND notes != ''"
-            ).fetchall():
-                conn.exec_driver_sql(
-                    "UPDATE assets SET info_sections = ?, notes = NULL WHERE id = ?",
-                    (json.dumps([{"title": "Informacje", "text": notes}], ensure_ascii=False), asset_id),
-                )
-        cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(records)")}
-        if cols and "confirmed_at" not in cols:
-            conn.exec_driver_sql("ALTER TABLE records ADD COLUMN confirmed_at DATETIME")
-        br_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(budget_rows)")}
-        if br_cols and "hidden" not in br_cols:
-            conn.exec_driver_sql("ALTER TABLE budget_rows ADD COLUMN hidden BOOLEAN NOT NULL DEFAULT 0")
-        bm_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(budget_months)")}
-        if bm_cols and "confirmed_at" not in bm_cols:
-            conn.exec_driver_sql("ALTER TABLE budget_months ADD COLUMN confirmed_at DATETIME")
-        if cols and "kind" not in cols:
-            conn.exec_driver_sql(
-                "ALTER TABLE records ADD COLUMN kind VARCHAR(20) NOT NULL DEFAULT 'entry'"
-            )
+        existing: dict[str, set[str]] = {}
+        for table, column, ddl in ADDED_COLUMNS:
+            if table not in existing:
+                existing[table] = {row[1] for row in conn.exec_driver_sql(f"PRAGMA table_info({table})")}
+            cols = existing[table]
+            if not cols or column in cols:  # brak tabeli (utworzy ją create_all) albo kolumna już jest
+                continue
+            conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+            cols.add(column)
+            if (table, column) in AFTER_ADD:
+                AFTER_ADD[table, column](conn)
 
 
 def get_db():

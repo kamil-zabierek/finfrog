@@ -129,7 +129,7 @@ def test_confirmed_month_is_locked(budget):
 
     s = budget("POST", f"/months/{m}/confirm")
     confirmed = s["months"][0]["confirmed_at"]
-    assert confirmed is not None and confirmed.endswith("+00:00")
+    assert confirmed is not None and confirmed.endswith("Z")  # UTC, ten sam format co w rekordach
     assert budget("POST", f"/months/{m}/confirm")["months"][0]["confirmed_at"] == confirmed
 
     detail = budget("PUT", f"/months/{m}/cells/{water}", {"amount": "1"}, status=409)["detail"]
